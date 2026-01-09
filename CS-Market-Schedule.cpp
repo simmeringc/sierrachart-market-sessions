@@ -108,14 +108,30 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
     SCInputRef Input_EnableProjection = sc.Input[24];
     SCInputRef Input_ProjectionHours = sc.Input[25];
     SCInputRef Input_ShowLabels = sc.Input[26];
-    SCInputRef Input_LabelColor = sc.Input[27];
+    // Note: Labels now use each session's configured color automatically
+
+    //--------------------------------------------------------------------------
+    // Input References - Clock Settings
+    //--------------------------------------------------------------------------
+    SCInputRef Input_EnableClock = sc.Input[27];
+    SCInputRef Input_ClockTimezoneOffset = sc.Input[28];
+    SCInputRef Input_ClockTextColor = sc.Input[29];
+    SCInputRef Input_ClockBackgroundColor = sc.Input[30];
+    SCInputRef Input_ClockTimezoneLabel = sc.Input[31];
+
+    //--------------------------------------------------------------------------
+    // Input References - Bar Countdown Settings
+    //--------------------------------------------------------------------------
+    SCInputRef Input_EnableBarCountdown = sc.Input[32];
+    SCInputRef Input_BarCountdownTextColor = sc.Input[33];
+    SCInputRef Input_BarCountdownBackgroundColor = sc.Input[34];
 
     //--------------------------------------------------------------------------
     // SetDefaults Block
     //--------------------------------------------------------------------------
     if (sc.SetDefaults)
     {
-        sc.GraphName = "Market-Schedule";
+        sc.GraphName = "Market Schedule";
         sc.StudyDescription =
             "Displays trading sessions and market schedule information in a dedicated chart region. "
             "Shows Sydney, Tokyo, London, and New York trading sessions as colored horizontal bands, "
@@ -139,12 +155,12 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
         //----------------------------------------------------------------------
         Subgraph_SydneyTop.Name = "Sydney Top";
         Subgraph_SydneyTop.DrawStyle = DRAWSTYLE_FILL_RECTANGLE_TOP;
-        Subgraph_SydneyTop.PrimaryColor = RGB(128, 0, 128);  // Purple
+        Subgraph_SydneyTop.PrimaryColor = RGB(255, 140, 90);  // Warm Coral/Sunset
         Subgraph_SydneyTop.DrawZeros = false;
 
         Subgraph_SydneyBottom.Name = "Sydney Bottom";
         Subgraph_SydneyBottom.DrawStyle = DRAWSTYLE_FILL_RECTANGLE_BOTTOM;
-        Subgraph_SydneyBottom.PrimaryColor = RGB(128, 0, 128);
+        Subgraph_SydneyBottom.PrimaryColor = RGB(255, 140, 90);
         Subgraph_SydneyBottom.DrawZeros = false;
 
         //----------------------------------------------------------------------
@@ -152,12 +168,12 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
         //----------------------------------------------------------------------
         Subgraph_TokyoTop.Name = "Tokyo Top";
         Subgraph_TokyoTop.DrawStyle = DRAWSTYLE_FILL_RECTANGLE_TOP;
-        Subgraph_TokyoTop.PrimaryColor = RGB(255, 165, 0);  // Orange
+        Subgraph_TokyoTop.PrimaryColor = RGB(220, 80, 120);  // Cherry Blossom Pink
         Subgraph_TokyoTop.DrawZeros = false;
 
         Subgraph_TokyoBottom.Name = "Tokyo Bottom";
         Subgraph_TokyoBottom.DrawStyle = DRAWSTYLE_FILL_RECTANGLE_BOTTOM;
-        Subgraph_TokyoBottom.PrimaryColor = RGB(255, 165, 0);
+        Subgraph_TokyoBottom.PrimaryColor = RGB(220, 80, 120);
         Subgraph_TokyoBottom.DrawZeros = false;
 
         //----------------------------------------------------------------------
@@ -165,12 +181,12 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
         //----------------------------------------------------------------------
         Subgraph_LondonTop.Name = "London Top";
         Subgraph_LondonTop.DrawStyle = DRAWSTYLE_FILL_RECTANGLE_TOP;
-        Subgraph_LondonTop.PrimaryColor = RGB(0, 100, 200);  // Blue
+        Subgraph_LondonTop.PrimaryColor = RGB(70, 130, 180);  // Steel Blue
         Subgraph_LondonTop.DrawZeros = false;
 
         Subgraph_LondonBottom.Name = "London Bottom";
         Subgraph_LondonBottom.DrawStyle = DRAWSTYLE_FILL_RECTANGLE_BOTTOM;
-        Subgraph_LondonBottom.PrimaryColor = RGB(0, 100, 200);
+        Subgraph_LondonBottom.PrimaryColor = RGB(70, 130, 180);
         Subgraph_LondonBottom.DrawZeros = false;
 
         //----------------------------------------------------------------------
@@ -178,12 +194,12 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
         //----------------------------------------------------------------------
         Subgraph_NewYorkTop.Name = "New York Top";
         Subgraph_NewYorkTop.DrawStyle = DRAWSTYLE_FILL_RECTANGLE_TOP;
-        Subgraph_NewYorkTop.PrimaryColor = RGB(0, 180, 0);  // Green
+        Subgraph_NewYorkTop.PrimaryColor = RGB(60, 140, 60);  // Wall Street Green
         Subgraph_NewYorkTop.DrawZeros = false;
 
         Subgraph_NewYorkBottom.Name = "New York Bottom";
         Subgraph_NewYorkBottom.DrawStyle = DRAWSTYLE_FILL_RECTANGLE_BOTTOM;
-        Subgraph_NewYorkBottom.PrimaryColor = RGB(0, 180, 0);
+        Subgraph_NewYorkBottom.PrimaryColor = RGB(60, 140, 60);
         Subgraph_NewYorkBottom.DrawZeros = false;
 
         //----------------------------------------------------------------------
@@ -191,12 +207,12 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
         //----------------------------------------------------------------------
         Subgraph_SettlementTop.Name = "Settlement Halt Top";
         Subgraph_SettlementTop.DrawStyle = DRAWSTYLE_FILL_RECTANGLE_TOP;
-        Subgraph_SettlementTop.PrimaryColor = RGB(255, 0, 0);  // Red
+        Subgraph_SettlementTop.PrimaryColor = RGB(255, 180, 0);  // Warning Amber
         Subgraph_SettlementTop.DrawZeros = false;
 
         Subgraph_SettlementBottom.Name = "Settlement Halt Bottom";
         Subgraph_SettlementBottom.DrawStyle = DRAWSTYLE_FILL_RECTANGLE_BOTTOM;
-        Subgraph_SettlementBottom.PrimaryColor = RGB(255, 0, 0);
+        Subgraph_SettlementBottom.PrimaryColor = RGB(255, 180, 0);
         Subgraph_SettlementBottom.DrawZeros = false;
 
         //----------------------------------------------------------------------
@@ -204,12 +220,12 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
         //----------------------------------------------------------------------
         Subgraph_PostCloseTop.Name = "Post-Close Top";
         Subgraph_PostCloseTop.DrawStyle = DRAWSTYLE_FILL_RECTANGLE_TOP;
-        Subgraph_PostCloseTop.PrimaryColor = RGB(255, 100, 100);  // Light Red
+        Subgraph_PostCloseTop.PrimaryColor = RGB(200, 120, 50);  // Bronze
         Subgraph_PostCloseTop.DrawZeros = false;
 
         Subgraph_PostCloseBottom.Name = "Post-Close Bottom";
         Subgraph_PostCloseBottom.DrawStyle = DRAWSTYLE_FILL_RECTANGLE_BOTTOM;
-        Subgraph_PostCloseBottom.PrimaryColor = RGB(255, 100, 100);
+        Subgraph_PostCloseBottom.PrimaryColor = RGB(200, 120, 50);
         Subgraph_PostCloseBottom.DrawZeros = false;
 
         //----------------------------------------------------------------------
@@ -217,12 +233,12 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
         //----------------------------------------------------------------------
         Subgraph_OvernightTop.Name = "Overnight Pause Top";
         Subgraph_OvernightTop.DrawStyle = DRAWSTYLE_FILL_RECTANGLE_TOP;
-        Subgraph_OvernightTop.PrimaryColor = RGB(80, 80, 80);  // Dark Gray
+        Subgraph_OvernightTop.PrimaryColor = RGB(60, 60, 80);  // Dark Slate Blue
         Subgraph_OvernightTop.DrawZeros = false;
 
         Subgraph_OvernightBottom.Name = "Overnight Pause Bottom";
         Subgraph_OvernightBottom.DrawStyle = DRAWSTYLE_FILL_RECTANGLE_BOTTOM;
-        Subgraph_OvernightBottom.PrimaryColor = RGB(80, 80, 80);
+        Subgraph_OvernightBottom.PrimaryColor = RGB(60, 60, 80);
         Subgraph_OvernightBottom.DrawZeros = false;
 
         //----------------------------------------------------------------------
@@ -306,32 +322,32 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
         // Input Configuration - Colors
         //----------------------------------------------------------------------
         Input_SydneyColor.Name = "Sydney Session Color";
-        Input_SydneyColor.SetColor(RGB(128, 0, 128));  // Purple
-        Input_SydneyColor.SetDescription("Color for Sydney session band.");
+        Input_SydneyColor.SetColor(RGB(255, 140, 90));  // Warm Coral/Sunset - represents Australian sunrise
+        Input_SydneyColor.SetDescription("Color for Sydney session band. Default: Warm coral (sunrise/outback).");
 
         Input_TokyoColor.Name = "Tokyo Session Color";
-        Input_TokyoColor.SetColor(RGB(255, 165, 0));  // Orange
-        Input_TokyoColor.SetDescription("Color for Tokyo session band.");
+        Input_TokyoColor.SetColor(RGB(220, 80, 120));  // Cherry Blossom Pink - represents Japan
+        Input_TokyoColor.SetDescription("Color for Tokyo session band. Default: Cherry blossom pink.");
 
         Input_LondonColor.Name = "London Session Color";
-        Input_LondonColor.SetColor(RGB(0, 100, 200));  // Blue
-        Input_LondonColor.SetDescription("Color for London session band.");
+        Input_LondonColor.SetColor(RGB(70, 130, 180));  // Steel Blue - represents British finance
+        Input_LondonColor.SetDescription("Color for London session band. Default: Steel blue (British finance).");
 
         Input_NewYorkColor.Name = "New York Session Color";
-        Input_NewYorkColor.SetColor(RGB(0, 180, 0));  // Green
-        Input_NewYorkColor.SetDescription("Color for New York session band.");
+        Input_NewYorkColor.SetColor(RGB(60, 140, 60));  // Wall Street Green - represents US markets
+        Input_NewYorkColor.SetDescription("Color for New York session band. Default: Wall Street green.");
 
         Input_SettlementColor.Name = "Settlement Halt Color";
-        Input_SettlementColor.SetColor(RGB(255, 0, 0));  // Red
-        Input_SettlementColor.SetDescription("Color for Settlement Halt band.");
+        Input_SettlementColor.SetColor(RGB(255, 180, 0));  // Amber/Warning Yellow - caution
+        Input_SettlementColor.SetDescription("Color for Settlement Halt band. Default: Warning amber.");
 
         Input_PostCloseColor.Name = "Post-Close Color";
-        Input_PostCloseColor.SetColor(RGB(255, 100, 100));  // Light Red
-        Input_PostCloseColor.SetDescription("Color for Post-Close band.");
+        Input_PostCloseColor.SetColor(RGB(200, 120, 50));  // Muted Orange/Bronze - winding down
+        Input_PostCloseColor.SetDescription("Color for Post-Close band. Default: Bronze (winding down).");
 
         Input_OvernightColor.Name = "Overnight Pause Color";
-        Input_OvernightColor.SetColor(RGB(80, 80, 80));  // Dark Gray
-        Input_OvernightColor.SetDescription("Color for Overnight Pause band.");
+        Input_OvernightColor.SetColor(RGB(60, 60, 80));  // Dark Slate Blue - night/closed
+        Input_OvernightColor.SetDescription("Color for Overnight Pause band. Default: Dark slate (night).");
 
         //----------------------------------------------------------------------
         // Input Configuration - Display Options
@@ -349,9 +365,46 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
         Input_ShowLabels.SetYesNo(true);
         Input_ShowLabels.SetDescription("Display text labels on the left side of each session band for easy identification.");
 
-        Input_LabelColor.Name = "Label Text Color";
-        Input_LabelColor.SetColor(RGB(255, 255, 255));  // White
-        Input_LabelColor.SetDescription("Color for session label text.");
+        // Note: Labels automatically use each session's configured color
+
+        //----------------------------------------------------------------------
+        // Input Configuration - Clock Settings
+        //----------------------------------------------------------------------
+        Input_EnableClock.Name = "Enable Clock Display";
+        Input_EnableClock.SetYesNo(true);
+        Input_EnableClock.SetDescription("Show a real-time clock in the header using Sierra Chart's timezone setting.");
+
+        Input_ClockTimezoneOffset.Name = "(Unused) Legacy Timezone Offset";
+        Input_ClockTimezoneOffset.SetInt(0);
+        Input_ClockTimezoneOffset.SetIntLimits(-12, 14);
+        Input_ClockTimezoneOffset.SetDescription("No longer used. Clock now uses Sierra Chart's timezone from Chart Settings > Session Times.");
+
+        Input_ClockTimezoneLabel.Name = "Clock Timezone Label";
+        Input_ClockTimezoneLabel.SetString("Chart TZ");
+        Input_ClockTimezoneLabel.SetDescription("Label to display after the time. Set to match your Sierra Chart timezone (e.g., MST, EST, UTC).");
+
+        Input_ClockTextColor.Name = "Clock Text Color";
+        Input_ClockTextColor.SetColor(RGB(0, 0, 0));  // Black
+        Input_ClockTextColor.SetDescription("Color for clock text.");
+
+        Input_ClockBackgroundColor.Name = "Clock Background Color";
+        Input_ClockBackgroundColor.SetColor(RGB(255, 255, 255));  // White
+        Input_ClockBackgroundColor.SetDescription("Background color for clock display.");
+
+        //----------------------------------------------------------------------
+        // Input Configuration - Bar Countdown Settings
+        //----------------------------------------------------------------------
+        Input_EnableBarCountdown.Name = "Enable Bar Countdown";
+        Input_EnableBarCountdown.SetYesNo(true);
+        Input_EnableBarCountdown.SetDescription("Show countdown to bar close on the right side of the header.");
+
+        Input_BarCountdownTextColor.Name = "Bar Countdown Text Color";
+        Input_BarCountdownTextColor.SetColor(RGB(0, 0, 0));  // Black
+        Input_BarCountdownTextColor.SetDescription("Color for bar countdown text.");
+
+        Input_BarCountdownBackgroundColor.Name = "Bar Countdown Background Color";
+        Input_BarCountdownBackgroundColor.SetColor(RGB(255, 255, 255));  // White
+        Input_BarCountdownBackgroundColor.SetDescription("Background color for bar countdown display.");
 
         return;
     }
@@ -408,6 +461,564 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
             return (BarTime >= SessionStart && BarTime <= SessionEnd);
         }
     };
+
+    //--------------------------------------------------------------------------
+    // Helper Lambda: Format time in seconds to "H:MM AM/PM" format
+    //--------------------------------------------------------------------------
+    auto FormatTimeOfDay = [](int TimeInSeconds) -> SCString
+    {
+        int Hours = TimeInSeconds / 3600;
+        int Minutes = (TimeInSeconds % 3600) / 60;
+
+        const char* AmPm = (Hours >= 12) ? "PM" : "AM";
+        int DisplayHours = Hours % 12;
+        if (DisplayHours == 0)
+            DisplayHours = 12;
+
+        SCString Result;
+        Result.Format("%d:%02d %s", DisplayHours, Minutes, AmPm);
+        return Result;
+    };
+
+    //--------------------------------------------------------------------------
+    // Draw Colored Header with Active Session Info (on last bar only)
+    //--------------------------------------------------------------------------
+    if (sc.Index == sc.ArraySize - 1)
+    {
+        int CurrentTime = sc.BaseDateTimeIn[sc.Index].GetTimeInSeconds();
+
+        // Get the first visible bar for X positioning
+        int FirstVisibleBar = sc.IndexOfFirstVisibleBar;
+        if (FirstVisibleBar < 0)
+            FirstVisibleBar = 0;
+        SCDateTime HeaderDateTime = sc.BaseDateTimeIn[FirstVisibleBar];
+
+        // Header Y position (top of region)
+        const float HEADER_Y = 9.7f;
+        const int HEADER_BASE = 48000;
+
+        // Track horizontal position offset for each label
+        int LabelIndex = 0;
+
+        // Helper to calculate time remaining until session end
+        auto GetSecondsUntilEnd = [](int CurrentTime, int SessionEnd) -> int
+        {
+            if (SessionEnd > CurrentTime)
+            {
+                return SessionEnd - CurrentTime;
+            }
+            else
+            {
+                // Session end is tomorrow (crosses midnight)
+                return (86400 - CurrentTime) + SessionEnd;
+            }
+        };
+
+        // Helper to format remaining time
+        auto FormatRemaining = [](int Seconds) -> SCString
+        {
+            int Hours = Seconds / 3600;
+            int Minutes = (Seconds % 3600) / 60;
+
+            SCString Result;
+            if (Hours > 0)
+            {
+                Result.Format("%dh %dm left", Hours, Minutes);
+            }
+            else
+            {
+                Result.Format("%dm left", Minutes);
+            }
+            return Result;
+        };
+
+        // Helper to draw a colored header label with time remaining
+        auto DrawHeaderLabel = [&](const char* SessionName, int SessionStart, int SessionEnd,
+                                   COLORREF Color, bool IsActive, int LineOffset) -> void
+        {
+            SCString LabelText;
+            if (IsActive)
+            {
+                int SecondsRemaining = GetSecondsUntilEnd(CurrentTime, SessionEnd);
+                LabelText.Format("%s %s - %s (%s)",
+                    SessionName,
+                    FormatTimeOfDay(SessionStart).GetChars(),
+                    FormatTimeOfDay(SessionEnd).GetChars(),
+                    FormatRemaining(SecondsRemaining).GetChars());
+            }
+
+            s_UseTool Tool;
+            Tool.Clear();
+            Tool.ChartNumber = sc.ChartNumber;
+            Tool.DrawingType = DRAWING_TEXT;
+            Tool.BeginDateTime = HeaderDateTime;
+            // Offset each label slightly to the right using bar offset
+            Tool.BeginDateTime += (LabelIndex * 3600 * 2);  // Offset by 2 hours per label
+            Tool.BeginValue = HEADER_Y;
+            Tool.Color = Color;
+            Tool.FontSize = 10;
+            Tool.FontBold = true;
+            Tool.Text = IsActive ? LabelText : "";
+            Tool.TextAlignment = DT_LEFT | DT_VCENTER;
+            Tool.AddMethod = UTAM_ADD_OR_ADJUST;
+            Tool.LineNumber = HEADER_BASE + LineOffset;
+            Tool.Region = sc.GraphRegion;
+
+            sc.UseTool(Tool);
+
+            if (IsActive)
+                LabelIndex++;
+        };
+
+        // Helper for CME events with time remaining
+        auto DrawCMEHeaderLabel = [&](const char* EventName, COLORREF Color,
+                                      bool IsActive, int EventEnd, int LineOffset) -> void
+        {
+            SCString LabelText;
+            if (IsActive)
+            {
+                int SecondsRemaining = EventEnd - CurrentTime;
+                if (SecondsRemaining < 0)
+                    SecondsRemaining = 0;
+                LabelText.Format("%s (%s)", EventName, FormatRemaining(SecondsRemaining).GetChars());
+            }
+
+            s_UseTool Tool;
+            Tool.Clear();
+            Tool.ChartNumber = sc.ChartNumber;
+            Tool.DrawingType = DRAWING_TEXT;
+            Tool.BeginDateTime = HeaderDateTime;
+            Tool.BeginDateTime += (LabelIndex * 3600 * 2);
+            Tool.BeginValue = HEADER_Y;
+            Tool.Color = Color;
+            Tool.FontSize = 10;
+            Tool.FontBold = true;
+            Tool.Text = IsActive ? LabelText : "";
+            Tool.TextAlignment = DT_LEFT | DT_VCENTER;
+            Tool.AddMethod = UTAM_ADD_OR_ADJUST;
+            Tool.LineNumber = HEADER_BASE + LineOffset;
+            Tool.Region = sc.GraphRegion;
+
+            sc.UseTool(Tool);
+
+            if (IsActive)
+                LabelIndex++;
+        };
+
+        // Draw real-time clock (first element in header)
+        if (Input_EnableClock.GetYesNo())
+        {
+            // Get current system time and convert to chart's timezone
+            SCDateTime CurrentSystemTime = sc.CurrentSystemDateTime;
+            SCDateTime ChartTime = sc.ConvertDateTimeToChartTimeZone(CurrentSystemTime);
+
+            // Extract hours, minutes, seconds from chart timezone time
+            int TimeInSeconds = ChartTime.GetTimeInSeconds();
+            int Hours = TimeInSeconds / 3600;
+            int Minutes = (TimeInSeconds % 3600) / 60;
+            int Seconds = TimeInSeconds % 60;
+
+            // Convert to 12-hour format with AM/PM
+            const char* AmPm = (Hours >= 12) ? "PM" : "AM";
+            int DisplayHours = Hours % 12;
+            if (DisplayHours == 0)
+                DisplayHours = 12;
+
+            // Format clock string with timezone label and military time
+            SCString ClockText;
+            ClockText.Format("%d:%02d:%02d %s %s (%02d:%02d:%02d)",
+                DisplayHours, Minutes, Seconds, AmPm,
+                Input_ClockTimezoneLabel.GetString(),
+                Hours, Minutes, Seconds);  // Military time in parentheses
+
+            // Draw clock background rectangle
+            {
+                s_UseTool BgTool;
+                BgTool.Clear();
+                BgTool.ChartNumber = sc.ChartNumber;
+                BgTool.DrawingType = DRAWING_RECTANGLEHIGHLIGHT;
+                BgTool.BeginDateTime = HeaderDateTime;
+                BgTool.EndDateTime = HeaderDateTime;
+                BgTool.EndDateTime += 3600 * 5;  // Width of background (wider for military time)
+                BgTool.BeginValue = HEADER_Y - 0.4f;
+                BgTool.EndValue = HEADER_Y + 0.4f;
+                BgTool.Color = Input_ClockBackgroundColor.GetColor();
+                BgTool.SecondaryColor = Input_ClockBackgroundColor.GetColor();
+                BgTool.TransparencyLevel = 0;  // Fully opaque
+                BgTool.AddMethod = UTAM_ADD_OR_ADJUST;
+                BgTool.LineNumber = HEADER_BASE + 50;
+                BgTool.Region = sc.GraphRegion;
+
+                sc.UseTool(BgTool);
+            }
+
+            // Draw clock text
+            {
+                s_UseTool ClockTool;
+                ClockTool.Clear();
+                ClockTool.ChartNumber = sc.ChartNumber;
+                ClockTool.DrawingType = DRAWING_TEXT;
+                ClockTool.BeginDateTime = HeaderDateTime;
+                ClockTool.BeginValue = HEADER_Y;
+                ClockTool.Color = Input_ClockTextColor.GetColor();
+                ClockTool.FontSize = 10;
+                ClockTool.FontBold = true;
+                ClockTool.Text = ClockText;
+                ClockTool.TextAlignment = DT_LEFT | DT_VCENTER;
+                ClockTool.AddMethod = UTAM_ADD_OR_ADJUST;
+                ClockTool.LineNumber = HEADER_BASE + 51;
+                ClockTool.Region = sc.GraphRegion;
+
+                sc.UseTool(ClockTool);
+            }
+
+            LabelIndex++;  // Account for clock taking up space
+        }
+
+        // Draw "Active:" prefix in white
+        {
+            s_UseTool Tool;
+            Tool.Clear();
+            Tool.ChartNumber = sc.ChartNumber;
+            Tool.DrawingType = DRAWING_TEXT;
+            Tool.BeginDateTime = HeaderDateTime;
+            Tool.BeginDateTime += (LabelIndex * 3600 * 2);  // Position after clock
+            Tool.BeginValue = HEADER_Y;
+            Tool.Color = RGB(255, 255, 255);
+            Tool.FontSize = 10;
+            Tool.FontBold = true;
+            Tool.Text = "Active:";
+            Tool.TextAlignment = DT_LEFT | DT_VCENTER;
+            Tool.AddMethod = UTAM_ADD_OR_ADJUST;
+            Tool.LineNumber = HEADER_BASE;
+            Tool.Region = sc.GraphRegion;
+
+            sc.UseTool(Tool);
+            LabelIndex++;
+        }
+
+        // Check and draw each session with its configured color
+        bool SydneyActive = Input_EnableSydneySession.GetYesNo() &&
+                           IsWithinSession(CurrentTime, SydneyStart, SydneyEnd);
+        DrawHeaderLabel("Sydney", SydneyStart, SydneyEnd,
+                       Input_SydneyColor.GetColor(), SydneyActive, 1);
+
+        bool TokyoActive = Input_EnableTokyoSession.GetYesNo() &&
+                          IsWithinSession(CurrentTime, TokyoStart, TokyoEnd);
+        DrawHeaderLabel("Tokyo", TokyoStart, TokyoEnd,
+                       Input_TokyoColor.GetColor(), TokyoActive, 2);
+
+        bool LondonActive = Input_EnableLondonSession.GetYesNo() &&
+                           IsWithinSession(CurrentTime, LondonStart, LondonEnd);
+        DrawHeaderLabel("London", LondonStart, LondonEnd,
+                       Input_LondonColor.GetColor(), LondonActive, 3);
+
+        bool NewYorkActive = Input_EnableNewYorkSession.GetYesNo() &&
+                            IsWithinSession(CurrentTime, NewYorkStart, NewYorkEnd);
+        DrawHeaderLabel("New York", NewYorkStart, NewYorkEnd,
+                       Input_NewYorkColor.GetColor(), NewYorkActive, 4);
+
+        // CME Schedule events
+        if (Input_EnableCMESchedule.GetYesNo())
+        {
+            bool SettlementActive = (CurrentTime >= SettlementHaltStart && CurrentTime < SettlementHaltEnd);
+            DrawCMEHeaderLabel("SETTLEMENT HALT", Input_SettlementColor.GetColor(),
+                              SettlementActive, SettlementHaltEnd, 5);
+
+            bool PostCloseActive = (CurrentTime >= SettlementHaltEnd && CurrentTime < PostCloseEnd);
+            DrawCMEHeaderLabel("POST-CLOSE", Input_PostCloseColor.GetColor(),
+                              PostCloseActive, PostCloseEnd, 6);
+
+            bool OvernightActive = (CurrentTime >= PostCloseEnd && CurrentTime < OvernightPauseEnd);
+            DrawCMEHeaderLabel("OVERNIGHT PAUSE", Input_OvernightColor.GetColor(),
+                              OvernightActive, OvernightPauseEnd, 7);
+        }
+
+        // If no sessions active, show "None" in gray
+        if (LabelIndex == 1)  // Only the "Active:" prefix was drawn
+        {
+            s_UseTool Tool;
+            Tool.Clear();
+            Tool.ChartNumber = sc.ChartNumber;
+            Tool.DrawingType = DRAWING_TEXT;
+            Tool.BeginDateTime = HeaderDateTime;
+            Tool.BeginDateTime += (LabelIndex * 3600 * 2);
+            Tool.BeginValue = HEADER_Y;
+            Tool.Color = RGB(128, 128, 128);
+            Tool.FontSize = 10;
+            Tool.FontBold = true;
+            Tool.Text = "None";
+            Tool.TextAlignment = DT_LEFT | DT_VCENTER;
+            Tool.AddMethod = UTAM_ADD_OR_ADJUST;
+            Tool.LineNumber = HEADER_BASE + 8;
+            Tool.Region = sc.GraphRegion;
+
+            sc.UseTool(Tool);
+        }
+        else
+        {
+            // Clear the "None" label if sessions are active
+            s_UseTool Tool;
+            Tool.Clear();
+            Tool.ChartNumber = sc.ChartNumber;
+            Tool.DrawingType = DRAWING_TEXT;
+            Tool.BeginDateTime = HeaderDateTime;
+            Tool.BeginValue = HEADER_Y;
+            Tool.Text = "";
+            Tool.AddMethod = UTAM_ADD_OR_ADJUST;
+            Tool.LineNumber = HEADER_BASE + 8;
+            Tool.Region = sc.GraphRegion;
+
+            sc.UseTool(Tool);
+        }
+
+        //----------------------------------------------------------------------
+        // Draw "Next Session" indicator in header
+        //----------------------------------------------------------------------
+        {
+            // Helper to calculate seconds until a session starts
+            auto GetSecondsUntilSessionStart = [&](int SessionStart) -> int
+            {
+                if (SessionStart > CurrentTime)
+                {
+                    return SessionStart - CurrentTime;
+                }
+                else
+                {
+                    // Session start is tomorrow
+                    return (86400 - CurrentTime) + SessionStart;
+                }
+            };
+
+            // Helper to format duration
+            auto FormatCountdown = [](int Seconds) -> SCString
+            {
+                int Hours = Seconds / 3600;
+                int Minutes = (Seconds % 3600) / 60;
+
+                SCString Result;
+                if (Hours > 0)
+                {
+                    Result.Format("%dh %dm", Hours, Minutes);
+                }
+                else
+                {
+                    Result.Format("%dm", Minutes);
+                }
+                return Result;
+            };
+
+            // Find the next session to start (the one with shortest time until start)
+            struct NextSessionInfo
+            {
+                const char* Name;
+                int SecondsUntil;
+                COLORREF Color;
+                int StartTime;
+                int EndTime;
+            };
+
+            NextSessionInfo NextSession = {"", 999999, RGB(128, 128, 128), 0, 0};
+
+            // Check each enabled session that is NOT currently active
+            if (Input_EnableSydneySession.GetYesNo() && !SydneyActive)
+            {
+                int SecsUntil = GetSecondsUntilSessionStart(SydneyStart);
+                if (SecsUntil < NextSession.SecondsUntil)
+                {
+                    NextSession = {"Sydney", SecsUntil, Input_SydneyColor.GetColor(), SydneyStart, SydneyEnd};
+                }
+            }
+
+            if (Input_EnableTokyoSession.GetYesNo() && !TokyoActive)
+            {
+                int SecsUntil = GetSecondsUntilSessionStart(TokyoStart);
+                if (SecsUntil < NextSession.SecondsUntil)
+                {
+                    NextSession = {"Tokyo", SecsUntil, Input_TokyoColor.GetColor(), TokyoStart, TokyoEnd};
+                }
+            }
+
+            if (Input_EnableLondonSession.GetYesNo() && !LondonActive)
+            {
+                int SecsUntil = GetSecondsUntilSessionStart(LondonStart);
+                if (SecsUntil < NextSession.SecondsUntil)
+                {
+                    NextSession = {"London", SecsUntil, Input_LondonColor.GetColor(), LondonStart, LondonEnd};
+                }
+            }
+
+            if (Input_EnableNewYorkSession.GetYesNo() && !NewYorkActive)
+            {
+                int SecsUntil = GetSecondsUntilSessionStart(NewYorkStart);
+                if (SecsUntil < NextSession.SecondsUntil)
+                {
+                    NextSession = {"New York", SecsUntil, Input_NewYorkColor.GetColor(), NewYorkStart, NewYorkEnd};
+                }
+            }
+
+            // Draw "Next:" label and next session info
+            if (NextSession.SecondsUntil < 999999)
+            {
+                // Draw "Next:" prefix
+                {
+                    s_UseTool Tool;
+                    Tool.Clear();
+                    Tool.ChartNumber = sc.ChartNumber;
+                    Tool.DrawingType = DRAWING_TEXT;
+                    Tool.BeginDateTime = HeaderDateTime;
+                    Tool.BeginDateTime += (LabelIndex * 3600 * 2);
+                    Tool.BeginValue = HEADER_Y;
+                    Tool.Color = RGB(200, 200, 200);  // Light gray
+                    Tool.FontSize = 10;
+                    Tool.FontBold = true;
+                    Tool.Text = "| Next:";
+                    Tool.TextAlignment = DT_LEFT | DT_VCENTER;
+                    Tool.AddMethod = UTAM_ADD_OR_ADJUST;
+                    Tool.LineNumber = HEADER_BASE + 20;
+                    Tool.Region = sc.GraphRegion;
+
+                    sc.UseTool(Tool);
+                    LabelIndex++;
+                }
+
+                // Draw next session name and countdown in session's color
+                {
+                    SCString NextText;
+                    NextText.Format("%s %s - %s (in %s)",
+                        NextSession.Name,
+                        FormatTimeOfDay(NextSession.StartTime).GetChars(),
+                        FormatTimeOfDay(NextSession.EndTime).GetChars(),
+                        FormatCountdown(NextSession.SecondsUntil).GetChars());
+
+                    s_UseTool Tool;
+                    Tool.Clear();
+                    Tool.ChartNumber = sc.ChartNumber;
+                    Tool.DrawingType = DRAWING_TEXT;
+                    Tool.BeginDateTime = HeaderDateTime;
+                    Tool.BeginDateTime += (LabelIndex * 3600 * 2);
+                    Tool.BeginValue = HEADER_Y;
+                    Tool.Color = NextSession.Color;
+                    Tool.FontSize = 10;
+                    Tool.FontBold = true;
+                    Tool.Text = NextText;
+                    Tool.TextAlignment = DT_LEFT | DT_VCENTER;
+                    Tool.AddMethod = UTAM_ADD_OR_ADJUST;
+                    Tool.LineNumber = HEADER_BASE + 21;
+                    Tool.Region = sc.GraphRegion;
+
+                    sc.UseTool(Tool);
+                    LabelIndex++;
+                }
+            }
+            else
+            {
+                // Clear the next session labels if not needed
+                s_UseTool Tool;
+                Tool.Clear();
+                Tool.ChartNumber = sc.ChartNumber;
+                Tool.DrawingType = DRAWING_TEXT;
+                Tool.Text = "";
+                Tool.AddMethod = UTAM_ADD_OR_ADJUST;
+                Tool.LineNumber = HEADER_BASE + 20;
+                Tool.Region = sc.GraphRegion;
+                sc.UseTool(Tool);
+
+                Tool.LineNumber = HEADER_BASE + 21;
+                sc.UseTool(Tool);
+            }
+        }
+
+        //----------------------------------------------------------------------
+        // Draw Bar Countdown (pinned to far right of header)
+        //----------------------------------------------------------------------
+        if (Input_EnableBarCountdown.GetYesNo())
+        {
+            // Get last visible bar for right-side positioning
+            int LastVisibleBar = sc.IndexOfLastVisibleBar;
+            if (LastVisibleBar < 0)
+                LastVisibleBar = sc.ArraySize - 1;
+            SCDateTime RightDateTime = sc.BaseDateTimeIn[LastVisibleBar];
+
+            // Calculate time remaining until bar close
+            // Use sc.SecondsPerBar for the bar duration
+            int SecondsPerBar = sc.SecondsPerBar;
+
+            // Get current time and bar start time
+            SCDateTime CurrentSystemTime = sc.CurrentSystemDateTime;
+            SCDateTime ChartCurrentTime = sc.ConvertDateTimeToChartTimeZone(CurrentSystemTime);
+            SCDateTime BarStartTime = sc.BaseDateTimeIn[sc.ArraySize - 1];
+
+            // Calculate elapsed time since bar started
+            int ElapsedSeconds = static_cast<int>(ChartCurrentTime - BarStartTime);
+
+            // Calculate remaining time
+            int RemainingSeconds = SecondsPerBar - ElapsedSeconds;
+            if (RemainingSeconds < 0)
+                RemainingSeconds = 0;
+
+            // Format countdown string
+            int CountdownHours = RemainingSeconds / 3600;
+            int CountdownMinutes = (RemainingSeconds % 3600) / 60;
+            int CountdownSecs = RemainingSeconds % 60;
+
+            SCString CountdownText;
+            if (CountdownHours > 0)
+            {
+                CountdownText.Format("Bar Close: %d:%02d:%02d", CountdownHours, CountdownMinutes, CountdownSecs);
+            }
+            else if (CountdownMinutes > 0)
+            {
+                CountdownText.Format("Bar Close: %d:%02d", CountdownMinutes, CountdownSecs);
+            }
+            else
+            {
+                CountdownText.Format("Bar Close: %d sec", CountdownSecs);
+            }
+
+            // Draw countdown background rectangle (positioned from right edge)
+            {
+                s_UseTool BgTool;
+                BgTool.Clear();
+                BgTool.ChartNumber = sc.ChartNumber;
+                BgTool.DrawingType = DRAWING_RECTANGLEHIGHLIGHT;
+                BgTool.BeginDateTime = RightDateTime;
+                BgTool.BeginDateTime -= 3600 * 4;  // Offset left from right edge
+                BgTool.EndDateTime = RightDateTime;
+                BgTool.BeginValue = HEADER_Y - 0.4f;
+                BgTool.EndValue = HEADER_Y + 0.4f;
+                BgTool.Color = Input_BarCountdownBackgroundColor.GetColor();
+                BgTool.SecondaryColor = Input_BarCountdownBackgroundColor.GetColor();
+                BgTool.TransparencyLevel = 0;
+                BgTool.AddMethod = UTAM_ADD_OR_ADJUST;
+                BgTool.LineNumber = HEADER_BASE + 60;
+                BgTool.Region = sc.GraphRegion;
+
+                sc.UseTool(BgTool);
+            }
+
+            // Draw countdown text
+            {
+                s_UseTool CountdownTool;
+                CountdownTool.Clear();
+                CountdownTool.ChartNumber = sc.ChartNumber;
+                CountdownTool.DrawingType = DRAWING_TEXT;
+                CountdownTool.BeginDateTime = RightDateTime;
+                CountdownTool.BeginDateTime -= 3600 * 4;  // Offset left from right edge
+                CountdownTool.BeginValue = HEADER_Y;
+                CountdownTool.Color = Input_BarCountdownTextColor.GetColor();
+                CountdownTool.FontSize = 10;
+                CountdownTool.FontBold = true;
+                CountdownTool.Text = CountdownText;
+                CountdownTool.TextAlignment = DT_LEFT | DT_VCENTER;
+                CountdownTool.AddMethod = UTAM_ADD_OR_ADJUST;
+                CountdownTool.LineNumber = HEADER_BASE + 61;
+                CountdownTool.Region = sc.GraphRegion;
+
+                sc.UseTool(CountdownTool);
+            }
+        }
+    }
 
     //--------------------------------------------------------------------------
     // Y-Level Constants for Session Bands
@@ -564,27 +1175,93 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
     }
 
     //--------------------------------------------------------------------------
-    // Draw Session Labels (Drawing Tools) - Only on Last Bar
+    // Draw Static Session Labels with Dynamic Time Info (Pinned to Left Side)
+    // Labels use each session's configured color for visual consistency
     //--------------------------------------------------------------------------
     if (Input_ShowLabels.GetYesNo() && sc.Index == sc.ArraySize - 1)
     {
-        // Get the first visible bar's datetime for label positioning
+        // Get the first visible bar's datetime for label positioning on left edge
         int FirstVisibleBar = sc.IndexOfFirstVisibleBar;
         if (FirstVisibleBar < 0)
             FirstVisibleBar = 0;
 
         SCDateTime LabelDateTime = sc.BaseDateTimeIn[FirstVisibleBar];
 
+        // Get current time for calculating remaining/until times
+        int CurrentTime = sc.BaseDateTimeIn[sc.Index].GetTimeInSeconds();
+
         // Unique line numbers for label drawing tools
         const int LABEL_BASE = 49000;
 
-        COLORREF LabelColor = Input_LabelColor.GetColor();
+        // Helper lambda to format time duration as "Xh Ym" or "Ym" if less than 1 hour
+        auto FormatDuration = [](int Seconds) -> SCString
+        {
+            int Hours = Seconds / 3600;
+            int Minutes = (Seconds % 3600) / 60;
 
-        // Helper lambda to draw a session label
-        auto DrawLabel = [&](const char* LabelText, float YMiddle, int LineOffset, bool IsEnabled) -> void
+            SCString Result;
+            if (Hours > 0)
+            {
+                Result.Format("%dh %dm", Hours, Minutes);
+            }
+            else
+            {
+                Result.Format("%dm", Minutes);
+            }
+            return Result;
+        };
+
+        // Helper lambda to calculate seconds until session end (when in session)
+        auto GetSecondsUntilEnd = [](int CurrentTime, int SessionEnd) -> int
+        {
+            if (SessionEnd > CurrentTime)
+            {
+                return SessionEnd - CurrentTime;
+            }
+            else
+            {
+                // Session end is tomorrow (crosses midnight)
+                return (86400 - CurrentTime) + SessionEnd;
+            }
+        };
+
+        // Helper lambda to calculate seconds until session start (when not in session)
+        auto GetSecondsUntilStart = [](int CurrentTime, int SessionStart) -> int
+        {
+            if (SessionStart > CurrentTime)
+            {
+                return SessionStart - CurrentTime;
+            }
+            else
+            {
+                // Session start is tomorrow
+                return (86400 - CurrentTime) + SessionStart;
+            }
+        };
+
+        // Helper lambda to draw a label with dynamic time info and session color
+        auto DrawLabelWithTime = [&](const char* SessionName, float YMiddle, int LineOffset,
+                                     bool IsEnabled, int SessionStart, int SessionEnd,
+                                     COLORREF SessionColor) -> void
         {
             if (!IsEnabled)
                 return;
+
+            bool InSession = IsWithinSession(CurrentTime, SessionStart, SessionEnd);
+            SCString LabelText;
+
+            if (InSession)
+            {
+                int SecondsRemaining = GetSecondsUntilEnd(CurrentTime, SessionEnd);
+                SCString Duration = FormatDuration(SecondsRemaining);
+                LabelText.Format("%s (%s left)", SessionName, Duration.GetChars());
+            }
+            else
+            {
+                int SecondsUntil = GetSecondsUntilStart(CurrentTime, SessionStart);
+                SCString Duration = FormatDuration(SecondsUntil);
+                LabelText.Format("%s (in %s)", SessionName, Duration.GetChars());
+            }
 
             s_UseTool Tool;
             Tool.Clear();
@@ -592,8 +1269,8 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
             Tool.DrawingType = DRAWING_TEXT;
             Tool.BeginDateTime = LabelDateTime;
             Tool.BeginValue = YMiddle;
-            Tool.Color = LabelColor;
-            Tool.FontSize = 10;
+            Tool.Color = SessionColor;  // Use session's configured color
+            Tool.FontSize = 9;
             Tool.FontBold = true;
             Tool.Text = LabelText;
             Tool.TextAlignment = DT_LEFT | DT_VCENTER;
@@ -604,18 +1281,79 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
             sc.UseTool(Tool);
         };
 
-        // Draw session labels at the middle Y-value of each band
-        DrawLabel("Sydney", (SYDNEY_TOP + SYDNEY_BOTTOM) / 2.0f, 0, Input_EnableSydneySession.GetYesNo());
-        DrawLabel("Tokyo", (TOKYO_TOP + TOKYO_BOTTOM) / 2.0f, 1, Input_EnableTokyoSession.GetYesNo());
-        DrawLabel("London", (LONDON_TOP + LONDON_BOTTOM) / 2.0f, 2, Input_EnableLondonSession.GetYesNo());
-        DrawLabel("New York", (NEWYORK_TOP + NEWYORK_BOTTOM) / 2.0f, 3, Input_EnableNewYorkSession.GetYesNo());
+        // Helper for CME schedule events (simpler, non-crossing midnight) with color
+        auto DrawCMELabelWithTime = [&](const char* SessionName, float YMiddle, int LineOffset,
+                                        int EventStart, int EventEnd, COLORREF EventColor) -> void
+        {
+            bool InEvent = (CurrentTime >= EventStart && CurrentTime < EventEnd);
+            SCString LabelText;
 
-        // Draw CME schedule labels
+            if (InEvent)
+            {
+                int SecondsRemaining = EventEnd - CurrentTime;
+                SCString Duration = FormatDuration(SecondsRemaining);
+                LabelText.Format("%s (%s left)", SessionName, Duration.GetChars());
+            }
+            else
+            {
+                int SecondsUntil;
+                if (EventStart > CurrentTime)
+                {
+                    SecondsUntil = EventStart - CurrentTime;
+                }
+                else
+                {
+                    // Event is tomorrow
+                    SecondsUntil = (86400 - CurrentTime) + EventStart;
+                }
+                SCString Duration = FormatDuration(SecondsUntil);
+                LabelText.Format("%s (in %s)", SessionName, Duration.GetChars());
+            }
+
+            s_UseTool Tool;
+            Tool.Clear();
+            Tool.ChartNumber = sc.ChartNumber;
+            Tool.DrawingType = DRAWING_TEXT;
+            Tool.BeginDateTime = LabelDateTime;
+            Tool.BeginValue = YMiddle;
+            Tool.Color = EventColor;  // Use event's configured color
+            Tool.FontSize = 9;
+            Tool.FontBold = true;
+            Tool.Text = LabelText;
+            Tool.TextAlignment = DT_LEFT | DT_VCENTER;
+            Tool.AddMethod = UTAM_ADD_OR_ADJUST;
+            Tool.LineNumber = LABEL_BASE + LineOffset;
+            Tool.Region = sc.GraphRegion;
+
+            sc.UseTool(Tool);
+        };
+
+        // Draw session labels with dynamic time info - each uses its configured color
+        DrawLabelWithTime("Sydney", (SYDNEY_TOP + SYDNEY_BOTTOM) / 2.0f, 0,
+                          Input_EnableSydneySession.GetYesNo(), SydneyStart, SydneyEnd,
+                          Input_SydneyColor.GetColor());
+        DrawLabelWithTime("Tokyo", (TOKYO_TOP + TOKYO_BOTTOM) / 2.0f, 1,
+                          Input_EnableTokyoSession.GetYesNo(), TokyoStart, TokyoEnd,
+                          Input_TokyoColor.GetColor());
+        DrawLabelWithTime("London", (LONDON_TOP + LONDON_BOTTOM) / 2.0f, 2,
+                          Input_EnableLondonSession.GetYesNo(), LondonStart, LondonEnd,
+                          Input_LondonColor.GetColor());
+        DrawLabelWithTime("New York", (NEWYORK_TOP + NEWYORK_BOTTOM) / 2.0f, 3,
+                          Input_EnableNewYorkSession.GetYesNo(), NewYorkStart, NewYorkEnd,
+                          Input_NewYorkColor.GetColor());
+
+        // Draw CME schedule labels with dynamic time info - each uses its configured color
         if (Input_EnableCMESchedule.GetYesNo())
         {
-            DrawLabel("Settlement", (SETTLEMENT_TOP + SETTLEMENT_BOTTOM) / 2.0f, 4, true);
-            DrawLabel("Post-Close", (POSTCLOSE_TOP + POSTCLOSE_BOTTOM) / 2.0f, 5, true);
-            DrawLabel("Overnight", (OVERNIGHT_TOP + OVERNIGHT_BOTTOM) / 2.0f, 6, true);
+            DrawCMELabelWithTime("Settlement", (SETTLEMENT_TOP + SETTLEMENT_BOTTOM) / 2.0f, 4,
+                                 SettlementHaltStart, SettlementHaltEnd,
+                                 Input_SettlementColor.GetColor());
+            DrawCMELabelWithTime("Post-Close", (POSTCLOSE_TOP + POSTCLOSE_BOTTOM) / 2.0f, 5,
+                                 SettlementHaltEnd, PostCloseEnd,
+                                 Input_PostCloseColor.GetColor());
+            DrawCMELabelWithTime("Overnight", (OVERNIGHT_TOP + OVERNIGHT_BOTTOM) / 2.0f, 6,
+                                 PostCloseEnd, OvernightPauseEnd,
+                                 Input_OvernightColor.GetColor());
         }
     }
 
