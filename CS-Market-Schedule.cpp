@@ -400,44 +400,6 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
     }
 
     //--------------------------------------------------------------------------
-    // Helper: Convert SierraChart TimeZone enum to abbreviation string
-    //--------------------------------------------------------------------------
-    auto GetTimezoneAbbreviation = [](int ChartTimeZone) -> const char*
-    {
-        switch (ChartTimeZone)
-        {
-            case TIMEZONE_HONOLULU:           return "HST";
-            case TIMEZONE_ANCHORAGE:          return "AKST";
-            case TIMEZONE_LOS_ANGELES:        return "PST";
-            case TIMEZONE_PHOENIX_ARIZONA:    return "MST";
-            case TIMEZONE_CHICAGO:            return "CST";
-            case TIMEZONE_NEW_YORK:           return "EST";
-            case TIMEZONE_HALIFAX:            return "AST";
-            case TIMEZONE_UTC:                return "UTC";
-            case TIMEZONE_LONDON:             return "GMT";
-            case TIMEZONE_BRUSSELS:           return "CET";
-            case TIMEZONE_CAPE_TOWN:          return "SAST";
-            case TIMEZONE_ATHENS:             return "EET";
-            case TIMEZONE_BAGHDAD:            return "AST";
-            case TIMEZONE_MOSCOW:             return "MSK";
-            case TIMEZONE_MOSCOW_2011_TO_2014: return "MSK";
-            case TIMEZONE_DUBAI:              return "GST";
-            case TIMEZONE_ISLAMABAD:          return "PKT";
-            case TIMEZONE_NEW_DELHI:          return "IST";
-            case TIMEZONE_DHAKA:              return "BST";
-            case TIMEZONE_JAKARTA:            return "WIB";
-            case TIMEZONE_HONG_KONG:          return "HKT";
-            case TIMEZONE_TOKYO:              return "JST";
-            case TIMEZONE_BRISBANE:           return "AEST";
-            case TIMEZONE_SYDNEY:             return "AEST";
-            case TIMEZONE_UTC_PLUS_12:        return "UTC+12";
-            case TIMEZONE_AUCKLAND:           return "NZST";
-            case TIMEZONE_CUSTOM:             return "Custom";
-            default:                          return "TZ";
-        }
-    };
-
-    //--------------------------------------------------------------------------
     // Update Subgraph Colors from Inputs (allows runtime color changes)
     //--------------------------------------------------------------------------
     Subgraph_SydneyTop.PrimaryColor = Input_SydneyColor.GetColor();
@@ -584,7 +546,7 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
             SCString ClockText;
             ClockText.Format(" | [%d:%02d:%02d %s %s (%02d:%02d)]",
                 DisplayHours, Minutes, Seconds, AmPm,
-                GetTimezoneAbbreviation(sc.ChartTimeZone),
+                sc.ChartTimeZone.GetChars(),
                 Hours, Minutes);
 
             HeaderText += ClockText;
