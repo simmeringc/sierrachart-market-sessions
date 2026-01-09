@@ -608,12 +608,11 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
         // Draw real-time clock (first element in header)
         if (Input_EnableClock.GetYesNo())
         {
-            // Get current system time and convert to chart's timezone
+            // Get current system time (already in local timezone)
             SCDateTime CurrentSystemTime = sc.CurrentSystemDateTime;
-            SCDateTime ChartTime = sc.ConvertDateTimeToChartTimeZone(CurrentSystemTime);
 
-            // Extract hours, minutes, seconds from chart timezone time
-            int TimeInSeconds = ChartTime.GetTimeInSeconds();
+            // Extract hours, minutes, seconds from system time
+            int TimeInSeconds = CurrentSystemTime.GetTimeInSeconds();
             int Hours = TimeInSeconds / 3600;
             int Minutes = (TimeInSeconds % 3600) / 60;
             int Seconds = TimeInSeconds % 60;
@@ -946,11 +945,12 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
 
             // Get current time and bar start time
             SCDateTime CurrentSystemTime = sc.CurrentSystemDateTime;
-            SCDateTime ChartCurrentTime = sc.ConvertDateTimeToChartTimeZone(CurrentSystemTime);
             SCDateTime BarStartTime = sc.BaseDateTimeIn[sc.ArraySize - 1];
 
-            // Calculate elapsed time since bar started
-            int ElapsedSeconds = static_cast<int>(ChartCurrentTime - BarStartTime);
+            // Calculate elapsed time since bar started (in seconds)
+            // Use GetAsDouble() which returns days, multiply by 86400 for seconds
+            double ElapsedDays = CurrentSystemTime.GetAsDouble() - BarStartTime.GetAsDouble();
+            int ElapsedSeconds = static_cast<int>(ElapsedDays * 86400.0);
 
             // Calculate remaining time
             int RemainingSeconds = SecondsPerBar - ElapsedSeconds;
