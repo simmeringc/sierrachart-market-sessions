@@ -122,8 +122,6 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
     // Input References - Bar Countdown Settings
     //--------------------------------------------------------------------------
     SCInputRef Input_EnableBarCountdown = sc.Input[31];
-    SCInputRef Input_BarCountdownTextColor = sc.Input[32];
-    SCInputRef Input_BarCountdownBackgroundColor = sc.Input[33];
 
     //--------------------------------------------------------------------------
     // SetDefaults Block
@@ -391,18 +389,16 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
         //----------------------------------------------------------------------
         Input_EnableBarCountdown.Name = "Enable Bar Countdown";
         Input_EnableBarCountdown.SetYesNo(true);
-        Input_EnableBarCountdown.SetDescription("Show countdown to bar close on the right side of the header.");
-
-        Input_BarCountdownTextColor.Name = "Bar Countdown Text Color";
-        Input_BarCountdownTextColor.SetColor(RGB(0, 0, 0));  // Black
-        Input_BarCountdownTextColor.SetDescription("Color for bar countdown text.");
-
-        Input_BarCountdownBackgroundColor.Name = "Bar Countdown Background Color";
-        Input_BarCountdownBackgroundColor.SetColor(RGB(255, 255, 255));  // White
-        Input_BarCountdownBackgroundColor.SetDescription("Background color for bar countdown display.");
+        Input_EnableBarCountdown.SetDescription("Show countdown to bar close at the end of the header.");
 
         return;
     }
+
+    //--------------------------------------------------------------------------
+    // Early Exit if No Data
+    //--------------------------------------------------------------------------
+    if (sc.ArraySize == 0)
+        return;
 
     //--------------------------------------------------------------------------
     // Update Subgraph Colors from Inputs (allows runtime color changes)
@@ -598,7 +594,7 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
             {
                 if (!FirstActive) HeaderText += ", ";
                 SCString SessionText;
-                SessionText.Format("Sydney %s - %s (%s)",
+                SessionText.Format("Sydney %s - %s (%s left)",
                     FormatTimeOfDay(SydneyStart).GetChars(),
                     FormatTimeOfDay(SydneyEnd).GetChars(),
                     FormatRemaining(GetSecondsUntilEnd(CurrentTime, SydneyEnd)).GetChars());
@@ -610,7 +606,7 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
             {
                 if (!FirstActive) HeaderText += ", ";
                 SCString SessionText;
-                SessionText.Format("Tokyo %s - %s (%s)",
+                SessionText.Format("Tokyo %s - %s (%s left)",
                     FormatTimeOfDay(TokyoStart).GetChars(),
                     FormatTimeOfDay(TokyoEnd).GetChars(),
                     FormatRemaining(GetSecondsUntilEnd(CurrentTime, TokyoEnd)).GetChars());
@@ -622,7 +618,7 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
             {
                 if (!FirstActive) HeaderText += ", ";
                 SCString SessionText;
-                SessionText.Format("London %s - %s (%s)",
+                SessionText.Format("London %s - %s (%s left)",
                     FormatTimeOfDay(LondonStart).GetChars(),
                     FormatTimeOfDay(LondonEnd).GetChars(),
                     FormatRemaining(GetSecondsUntilEnd(CurrentTime, LondonEnd)).GetChars());
@@ -634,7 +630,7 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
             {
                 if (!FirstActive) HeaderText += ", ";
                 SCString SessionText;
-                SessionText.Format("New York %s - %s (%s)",
+                SessionText.Format("New York %s - %s (%s left)",
                     FormatTimeOfDay(NewYorkStart).GetChars(),
                     FormatTimeOfDay(NewYorkEnd).GetChars(),
                     FormatRemaining(GetSecondsUntilEnd(CurrentTime, NewYorkEnd)).GetChars());
@@ -648,7 +644,7 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
                 int SecsRemaining = SettlementHaltEnd - CurrentTime;
                 if (SecsRemaining < 0) SecsRemaining = 0;
                 SCString EventText;
-                EventText.Format("Settlement %s - %s (%s)",
+                EventText.Format("Settlement %s - %s (%s left)",
                     FormatTimeOfDay(SettlementHaltStart).GetChars(),
                     FormatTimeOfDay(SettlementHaltEnd).GetChars(),
                     FormatRemaining(SecsRemaining).GetChars());
@@ -662,7 +658,7 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
                 int SecsRemaining = PostCloseEnd - CurrentTime;
                 if (SecsRemaining < 0) SecsRemaining = 0;
                 SCString EventText;
-                EventText.Format("Post-Close %s - %s (%s)",
+                EventText.Format("Post-Close %s - %s (%s left)",
                     FormatTimeOfDay(SettlementHaltEnd).GetChars(),
                     FormatTimeOfDay(PostCloseEnd).GetChars(),
                     FormatRemaining(SecsRemaining).GetChars());
@@ -676,7 +672,7 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
                 int SecsRemaining = OvernightPauseEnd - CurrentTime;
                 if (SecsRemaining < 0) SecsRemaining = 0;
                 SCString EventText;
-                EventText.Format("Overnight %s - %s (%s)",
+                EventText.Format("Overnight %s - %s (%s left)",
                     FormatTimeOfDay(PostCloseEnd).GetChars(),
                     FormatTimeOfDay(OvernightPauseEnd).GetChars(),
                     FormatRemaining(SecsRemaining).GetChars());
@@ -754,68 +750,50 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
             }
         }
 
-        // Set the dynamic header
-        sc.GraphName = HeaderText;
-
         //----------------------------------------------------------------------
-        // Bar Countdown - Pinned to Right Side using Drawing Tool
+        // Bar Countdown - Appended to Header
         //----------------------------------------------------------------------
         if (Input_EnableBarCountdown.GetYesNo())
         {
             int SecondsPerBar = sc.SecondsPerBar;
-            SCDateTime CurrentSystemTime = sc.CurrentSystemDateTime;
-            SCDateTime BarStartTime = sc.BaseDateTimeIn[sc.ArraySize - 1];
 
-            double ElapsedDays = CurrentSystemTime.GetAsDouble() - BarStartTime.GetAsDouble();
-            int ElapsedSeconds = static_cast<int>(ElapsedDays * 86400.0);
-
-            int RemainingSeconds = SecondsPerBar - ElapsedSeconds;
-            if (RemainingSeconds < 0)
-                RemainingSeconds = 0;
-
-            int CountdownHours = RemainingSeconds / 3600;
-            int CountdownMinutes = (RemainingSeconds % 3600) / 60;
-            int CountdownSecs = RemainingSeconds % 60;
-
-            SCString CountdownText;
-            if (CountdownHours > 0)
+            // Only show countdown for time-based charts
+            if (SecondsPerBar > 0)
             {
-                CountdownText.Format("Bar: %d:%02d:%02d", CountdownHours, CountdownMinutes, CountdownSecs);
+                SCDateTime CurrentSystemTime = sc.CurrentSystemDateTime;
+                SCDateTime BarStartTime = sc.BaseDateTimeIn[sc.ArraySize - 1];
+
+                double ElapsedDays = CurrentSystemTime.GetAsDouble() - BarStartTime.GetAsDouble();
+                int ElapsedSeconds = static_cast<int>(ElapsedDays * 86400.0);
+
+                int RemainingSeconds = SecondsPerBar - ElapsedSeconds;
+                if (RemainingSeconds < 0)
+                    RemainingSeconds = 0;
+
+                int CountdownHours = RemainingSeconds / 3600;
+                int CountdownMinutes = (RemainingSeconds % 3600) / 60;
+                int CountdownSecs = RemainingSeconds % 60;
+
+                SCString CountdownText;
+                if (CountdownHours > 0)
+                {
+                    CountdownText.Format(" | <<Bar: %d:%02d:%02d>>", CountdownHours, CountdownMinutes, CountdownSecs);
+                }
+                else if (CountdownMinutes > 0)
+                {
+                    CountdownText.Format(" | <<Bar: %d:%02d>>", CountdownMinutes, CountdownSecs);
+                }
+                else
+                {
+                    CountdownText.Format(" | <<Bar: %ds>>", CountdownSecs);
+                }
+
+                HeaderText += CountdownText;
             }
-            else if (CountdownMinutes > 0)
-            {
-                CountdownText.Format("Bar: %d:%02d", CountdownMinutes, CountdownSecs);
-            }
-            else
-            {
-                CountdownText.Format("Bar: %ds", CountdownSecs);
-            }
-
-            // Get the last visible bar for right-side positioning
-            int LastVisibleBar = sc.IndexOfLastVisibleBar;
-            if (LastVisibleBar < 0)
-                LastVisibleBar = sc.ArraySize - 1;
-
-            SCDateTime RightDateTime = sc.BaseDateTimeIn[LastVisibleBar];
-
-            // Draw bar countdown on the right side at the top of the region
-            s_UseTool Tool;
-            Tool.Clear();
-            Tool.ChartNumber = sc.ChartNumber;
-            Tool.DrawingType = DRAWING_TEXT;
-            Tool.BeginDateTime = RightDateTime;
-            Tool.BeginValue = 9.5f;  // Near top of scale (scale is 0-10)
-            Tool.Color = Input_BarCountdownTextColor.GetColor();
-            Tool.FontSize = 10;
-            Tool.FontBold = true;
-            Tool.Text = CountdownText;
-            Tool.TextAlignment = DT_RIGHT | DT_VCENTER;
-            Tool.AddMethod = UTAM_ADD_OR_ADJUST;
-            Tool.LineNumber = 48000;  // Unique line number for bar countdown
-            Tool.Region = sc.GraphRegion;
-
-            sc.UseTool(Tool);
         }
+
+        // Set the dynamic header
+        sc.GraphName = HeaderText;
     }
 
     //--------------------------------------------------------------------------
@@ -980,7 +958,7 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
     {
         // Get the first visible bar's datetime for label positioning on left edge
         int FirstVisibleBar = sc.IndexOfFirstVisibleBar;
-        if (FirstVisibleBar < 0)
+        if (FirstVisibleBar < 0 || FirstVisibleBar >= sc.ArraySize)
             FirstVisibleBar = 0;
 
         SCDateTime LabelDateTime = sc.BaseDateTimeIn[FirstVisibleBar];
@@ -1038,10 +1016,9 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
             }
         };
 
-        // Helper lambda to draw a label with dynamic time info and session color
+        // Helper lambda to draw a label with dynamic time info
         auto DrawLabelWithTime = [&](const char* SessionName, float YMiddle, int LineOffset,
-                                     bool IsEnabled, int SessionStart, int SessionEnd,
-                                     COLORREF SessionColor) -> void
+                                     bool IsEnabled, int SessionStart, int SessionEnd) -> void
         {
             if (!IsEnabled)
                 return;
@@ -1080,9 +1057,9 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
             sc.UseTool(Tool);
         };
 
-        // Helper for CME schedule events (simpler, non-crossing midnight) with color
+        // Helper for CME schedule events (simpler, non-crossing midnight)
         auto DrawCMELabelWithTime = [&](const char* SessionName, float YMiddle, int LineOffset,
-                                        int EventStart, int EventEnd, COLORREF EventColor) -> void
+                                        int EventStart, int EventEnd) -> void
         {
             bool InEvent = (CurrentTime >= EventStart && CurrentTime < EventEnd);
             SCString LabelText;
@@ -1127,32 +1104,25 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
             sc.UseTool(Tool);
         };
 
-        // Draw session labels with dynamic time info - each uses its configured color
+        // Draw session labels with dynamic time info
         DrawLabelWithTime("Sydney", (SYDNEY_TOP + SYDNEY_BOTTOM) / 2.0f, 0,
-                          Input_EnableSydneySession.GetYesNo(), SydneyStart, SydneyEnd,
-                          Input_SydneyColor.GetColor());
+                          Input_EnableSydneySession.GetYesNo(), SydneyStart, SydneyEnd);
         DrawLabelWithTime("Tokyo", (TOKYO_TOP + TOKYO_BOTTOM) / 2.0f, 1,
-                          Input_EnableTokyoSession.GetYesNo(), TokyoStart, TokyoEnd,
-                          Input_TokyoColor.GetColor());
+                          Input_EnableTokyoSession.GetYesNo(), TokyoStart, TokyoEnd);
         DrawLabelWithTime("London", (LONDON_TOP + LONDON_BOTTOM) / 2.0f, 2,
-                          Input_EnableLondonSession.GetYesNo(), LondonStart, LondonEnd,
-                          Input_LondonColor.GetColor());
+                          Input_EnableLondonSession.GetYesNo(), LondonStart, LondonEnd);
         DrawLabelWithTime("New York", (NEWYORK_TOP + NEWYORK_BOTTOM) / 2.0f, 3,
-                          Input_EnableNewYorkSession.GetYesNo(), NewYorkStart, NewYorkEnd,
-                          Input_NewYorkColor.GetColor());
+                          Input_EnableNewYorkSession.GetYesNo(), NewYorkStart, NewYorkEnd);
 
-        // Draw CME schedule labels with dynamic time info - each uses its configured color
+        // Draw CME schedule labels with dynamic time info
         if (Input_EnableCMESchedule.GetYesNo())
         {
             DrawCMELabelWithTime("Settlement", (SETTLEMENT_TOP + SETTLEMENT_BOTTOM) / 2.0f, 4,
-                                 SettlementHaltStart, SettlementHaltEnd,
-                                 Input_SettlementColor.GetColor());
+                                 SettlementHaltStart, SettlementHaltEnd);
             DrawCMELabelWithTime("Post-Close", (POSTCLOSE_TOP + POSTCLOSE_BOTTOM) / 2.0f, 5,
-                                 SettlementHaltEnd, PostCloseEnd,
-                                 Input_PostCloseColor.GetColor());
+                                 SettlementHaltEnd, PostCloseEnd);
             DrawCMELabelWithTime("Overnight", (OVERNIGHT_TOP + OVERNIGHT_BOTTOM) / 2.0f, 6,
-                                 PostCloseEnd, OvernightPauseEnd,
-                                 Input_OvernightColor.GetColor());
+                                 PostCloseEnd, OvernightPauseEnd);
         }
     }
 
@@ -1164,7 +1134,6 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
         // Use current system time for projection (works even without live data)
         SCDateTime CurrentDateTime = sc.CurrentSystemDateTime;
         int CurrentTime = CurrentDateTime.GetTimeInSeconds();
-        int CurrentDate = CurrentDateTime.GetDate();
 
         // Calculate projection end time (24 hours ahead by default)
         int ProjectionHours = Input_ProjectionHours.GetInt();
@@ -1176,7 +1145,7 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
 
         // Helper lambda to draw future session blocks (not extending current sessions)
         auto DrawProjectedSession = [&](int SessionStart, int SessionEnd, float YBottom, float YTop,
-                                        COLORREF Color, int LineOffset, const char* TextLabel) -> void
+                                        COLORREF Color, int LineOffset) -> void
         {
             // Calculate seconds until next session start from current time
             int SecondsToSessionStart;
@@ -1248,41 +1217,38 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
         if (Input_EnableSydneySession.GetYesNo())
         {
             DrawProjectedSession(SydneyStart, SydneyEnd, SYDNEY_BOTTOM, SYDNEY_TOP,
-                                 Input_SydneyColor.GetColor(), 0, "Sydney");
+                                 Input_SydneyColor.GetColor(), 0);
         }
 
         if (Input_EnableTokyoSession.GetYesNo())
         {
             DrawProjectedSession(TokyoStart, TokyoEnd, TOKYO_BOTTOM, TOKYO_TOP,
-                                 Input_TokyoColor.GetColor(), 100, "Tokyo");
+                                 Input_TokyoColor.GetColor(), 100);
         }
 
         if (Input_EnableLondonSession.GetYesNo())
         {
             DrawProjectedSession(LondonStart, LondonEnd, LONDON_BOTTOM, LONDON_TOP,
-                                 Input_LondonColor.GetColor(), 200, "London");
+                                 Input_LondonColor.GetColor(), 200);
         }
 
         if (Input_EnableNewYorkSession.GetYesNo())
         {
             DrawProjectedSession(NewYorkStart, NewYorkEnd, NEWYORK_BOTTOM, NEWYORK_TOP,
-                                 Input_NewYorkColor.GetColor(), 300, "New York");
+                                 Input_NewYorkColor.GetColor(), 300);
         }
 
         // Draw projected CME schedule events
         if (Input_EnableCMESchedule.GetYesNo())
         {
-            // Settlement Halt
             DrawProjectedSession(SettlementHaltStart, SettlementHaltEnd, SETTLEMENT_BOTTOM, SETTLEMENT_TOP,
-                                 Input_SettlementColor.GetColor(), 400, "Settlement");
+                                 Input_SettlementColor.GetColor(), 400);
 
-            // Post-Close
             DrawProjectedSession(SettlementHaltEnd, PostCloseEnd, POSTCLOSE_BOTTOM, POSTCLOSE_TOP,
-                                 Input_PostCloseColor.GetColor(), 500, "Post-Close");
+                                 Input_PostCloseColor.GetColor(), 500);
 
-            // Overnight Pause
             DrawProjectedSession(PostCloseEnd, OvernightPauseEnd, OVERNIGHT_BOTTOM, OVERNIGHT_TOP,
-                                 Input_OvernightColor.GetColor(), 600, "Overnight");
+                                 Input_OvernightColor.GetColor(), 600);
         }
     }
 }
