@@ -543,11 +543,25 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
             if (DisplayHours == 0)
                 DisplayHours = 12;
 
+            // Get timezone string safely
+            SCString TimezoneStr;
+            if (sc.GetChartTimeZone != nullptr)
+                TimezoneStr = sc.GetChartTimeZone(sc.ChartNumber);
+
             SCString ClockText;
-            ClockText.Format(" | [%d:%02d:%02d %s %s (%02d:%02d:%02d)]",
-                DisplayHours, Minutes, Seconds, AmPm,
-                sc.GetChartTimeZone(sc.ChartNumber).GetChars(),
-                Hours, Minutes, Seconds);
+            if (TimezoneStr.GetLength() > 0)
+            {
+                ClockText.Format(" | [%d:%02d:%02d %s %s (%02d:%02d:%02d)]",
+                    DisplayHours, Minutes, Seconds, AmPm,
+                    TimezoneStr.GetChars(),
+                    Hours, Minutes, Seconds);
+            }
+            else
+            {
+                ClockText.Format(" | [%d:%02d:%02d %s (%02d:%02d:%02d)]",
+                    DisplayHours, Minutes, Seconds, AmPm,
+                    Hours, Minutes, Seconds);
+            }
 
             HeaderText += ClockText;
         }
