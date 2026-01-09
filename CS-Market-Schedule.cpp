@@ -630,8 +630,17 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
         bool OvernightActive = Input_EnableCMESchedule.GetYesNo() &&
                               (CurrentTime >= PostCloseEnd && CurrentTime < OvernightPauseEnd);
 
+        // Weekend markers - need day of week from current bar
+        int CurrentDayOfWeek = sc.BaseDateTimeIn[sc.Index].GetDayOfWeek();
+        int WeekendOpenEnd = OvernightPauseEnd + 3600;  // 1 hour after market open
+        bool WeekendCloseActive = Input_EnableWeekendMarkers.GetYesNo() &&
+                                  (CurrentDayOfWeek == 5) && (CurrentTime >= PostCloseEnd) && (CurrentTime < OvernightPauseEnd);
+        bool WeekendOpenActive = Input_EnableWeekendMarkers.GetYesNo() &&
+                                 (CurrentDayOfWeek == 0) && (CurrentTime >= OvernightPauseEnd) && (CurrentTime < WeekendOpenEnd);
+
         bool AnySessionActive = SydneyActive || TokyoActive || LondonActive || NewYorkActive ||
-                               SettlementActive || PostCloseActive || OvernightActive;
+                               SettlementActive || PostCloseActive || OvernightActive ||
+                               WeekendCloseActive || WeekendOpenActive;
 
         HeaderText += " Active: ";
 
@@ -728,6 +737,34 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
                 EventText.Format("Overnight %s - %s (%s left)",
                     FormatTimeOfDay(PostCloseEnd).GetChars(),
                     FormatTimeOfDay(OvernightPauseEnd).GetChars(),
+                    FormatRemaining(SecsRemaining).GetChars());
+                HeaderText += EventText;
+                FirstActive = false;
+            }
+
+            if (WeekendCloseActive)
+            {
+                if (!FirstActive) HeaderText += ", ";
+                int SecsRemaining = OvernightPauseEnd - CurrentTime;
+                if (SecsRemaining < 0) SecsRemaining = 0;
+                SCString EventText;
+                EventText.Format("Weekend Close %s - %s (%s left)",
+                    FormatTimeOfDay(PostCloseEnd).GetChars(),
+                    FormatTimeOfDay(OvernightPauseEnd).GetChars(),
+                    FormatRemaining(SecsRemaining).GetChars());
+                HeaderText += EventText;
+                FirstActive = false;
+            }
+
+            if (WeekendOpenActive)
+            {
+                if (!FirstActive) HeaderText += ", ";
+                int SecsRemaining = WeekendOpenEnd - CurrentTime;
+                if (SecsRemaining < 0) SecsRemaining = 0;
+                SCString EventText;
+                EventText.Format("Weekend Open %s - %s (%s left)",
+                    FormatTimeOfDay(OvernightPauseEnd).GetChars(),
+                    FormatTimeOfDay(WeekendOpenEnd).GetChars(),
                     FormatRemaining(SecsRemaining).GetChars());
                 HeaderText += EventText;
                 FirstActive = false;
@@ -1019,9 +1056,9 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
         // Get day of week: 0=Sunday, 1=Monday, ..., 5=Friday, 6=Saturday
         int DayOfWeek = sc.BaseDateTimeIn[sc.Index].GetDayOfWeek();
 
-        // Weekend Close: Friday after Overnight Pause ends (market closes for weekend)
-        // Show from OvernightPauseEnd until midnight on Friday
-        bool IsWeekendClose = (DayOfWeek == 5) && (BarTime >= OvernightPauseEnd);
+        // Weekend Close: Friday during Overnight Pause (last trading period before weekend)
+        // This is when data actually exists - PostCloseEnd (3:00 PM) to OvernightPauseEnd (4:00 PM)
+        bool IsWeekendClose = (DayOfWeek == 5) && (BarTime >= PostCloseEnd) && (BarTime < OvernightPauseEnd);
 
         if (IsWeekendClose)
         {
@@ -1035,7 +1072,7 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
         }
 
         // Weekend Open: Sunday when market reopens (OvernightPauseEnd = 4:00 PM MT)
-        // Show for 1 hour from market open on Sunday
+        // Show for 1 hour from market open on Sunday (first trading period of the week)
         int WeekendOpenEnd = OvernightPauseEnd + 3600;  // 1 hour after market open
         bool IsWeekendOpen = (DayOfWeek == 0) && (BarTime >= OvernightPauseEnd) && (BarTime < WeekendOpenEnd);
 
@@ -1234,11 +1271,30 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
                                  PostCloseEnd, OvernightPauseEnd);
         }
 
-        // Draw Weekend marker labels (simple static labels)
+        // Draw Weekend marker labels with timers
         if (Input_EnableWeekendMarkers.GetYesNo())
         {
+            int LabelDayOfWeek = sc.BaseDateTimeIn[sc.Index].GetDayOfWeek();
+            int WeekendOpenEndTime = OvernightPauseEnd + 3600;
+
             // Weekend Close label
             {
+                bool InWeekendClose = (LabelDayOfWeek == 5) && (CurrentTime >= PostCloseEnd) && (CurrentTime < OvernightPauseEnd);
+                SCString LabelText;
+
+                if (InWeekendClose)
+                {
+                    int SecsRemaining = OvernightPauseEnd - CurrentTime;
+                    if (SecsRemaining < 0) SecsRemaining = 0;
+                    LabelText.Format("Weekend Close (%s left)", FormatDuration(SecsRemaining).GetChars());
+                }
+                else
+                {
+                    // Calculate time until next Friday's Weekend Close (PostCloseEnd on Friday)
+                    // This is complex - for simplicity just show static label when not active
+                    LabelText = "Weekend Close";
+                }
+
                 s_UseTool Tool;
                 Tool.Clear();
                 Tool.ChartNumber = sc.ChartNumber;
@@ -1248,7 +1304,7 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
                 Tool.Color = RGB(255, 255, 255);  // White for visibility
                 Tool.FontSize = 9;
                 Tool.FontBold = true;
-                Tool.Text = "Weekend Close";
+                Tool.Text = LabelText;
                 Tool.TextAlignment = DT_LEFT | DT_VCENTER;
                 Tool.AddMethod = UTAM_ADD_OR_ADJUST;
                 Tool.LineNumber = LABEL_BASE + 7;
@@ -1258,6 +1314,21 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
 
             // Weekend Open label
             {
+                bool InWeekendOpen = (LabelDayOfWeek == 0) && (CurrentTime >= OvernightPauseEnd) && (CurrentTime < WeekendOpenEndTime);
+                SCString LabelText;
+
+                if (InWeekendOpen)
+                {
+                    int SecsRemaining = WeekendOpenEndTime - CurrentTime;
+                    if (SecsRemaining < 0) SecsRemaining = 0;
+                    LabelText.Format("Weekend Open (%s left)", FormatDuration(SecsRemaining).GetChars());
+                }
+                else
+                {
+                    // Show static label when not active
+                    LabelText = "Weekend Open";
+                }
+
                 s_UseTool Tool;
                 Tool.Clear();
                 Tool.ChartNumber = sc.ChartNumber;
@@ -1267,7 +1338,7 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
                 Tool.Color = RGB(255, 255, 255);  // White for visibility
                 Tool.FontSize = 9;
                 Tool.FontBold = true;
-                Tool.Text = "Weekend Open";
+                Tool.Text = LabelText;
                 Tool.TextAlignment = DT_LEFT | DT_VCENTER;
                 Tool.AddMethod = UTAM_ADD_OR_ADJUST;
                 Tool.LineNumber = LABEL_BASE + 8;
