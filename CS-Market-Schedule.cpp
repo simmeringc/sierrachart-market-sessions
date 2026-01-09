@@ -777,15 +777,15 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
                 SCString CountdownText;
                 if (CountdownHours > 0)
                 {
-                    CountdownText.Format(" | <<Bar: %d:%02d:%02d>>", CountdownHours, CountdownMinutes, CountdownSecs);
+                    CountdownText.Format(" | Bar: %d:%02d:%02d", CountdownHours, CountdownMinutes, CountdownSecs);
                 }
                 else if (CountdownMinutes > 0)
                 {
-                    CountdownText.Format(" | <<Bar: %d:%02d>>", CountdownMinutes, CountdownSecs);
+                    CountdownText.Format(" | Bar: %d:%02d", CountdownMinutes, CountdownSecs);
                 }
                 else
                 {
-                    CountdownText.Format(" | <<Bar: %ds>>", CountdownSecs);
+                    CountdownText.Format(" | Bar: %ds", CountdownSecs);
                 }
 
                 HeaderText += CountdownText;
