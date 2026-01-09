@@ -544,10 +544,10 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
                 DisplayHours = 12;
 
             SCString ClockText;
-            ClockText.Format(" | [%d:%02d:%02d %s %s (%02d:%02d)]",
+            ClockText.Format(" | [%d:%02d:%02d %s %s (%02d:%02d:%02d)]",
                 DisplayHours, Minutes, Seconds, AmPm,
-                sc.ChartTimeZone.GetChars(),
-                Hours, Minutes);
+                sc.GetChartTimeZone(sc.ChartNumber).GetChars(),
+                Hours, Minutes, Seconds);
 
             HeaderText += ClockText;
         }
