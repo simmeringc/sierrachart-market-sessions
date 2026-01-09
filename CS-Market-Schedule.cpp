@@ -114,17 +114,15 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
     // Input References - Clock Settings
     //--------------------------------------------------------------------------
     SCInputRef Input_EnableClock = sc.Input[27];
-    SCInputRef Input_ClockTimezoneOffset = sc.Input[28];
-    SCInputRef Input_ClockTextColor = sc.Input[29];
-    SCInputRef Input_ClockBackgroundColor = sc.Input[30];
-    SCInputRef Input_ClockTimezoneLabel = sc.Input[31];
+    SCInputRef Input_ClockTextColor = sc.Input[28];
+    SCInputRef Input_ClockBackgroundColor = sc.Input[29];
 
     //--------------------------------------------------------------------------
     // Input References - Bar Countdown Settings
     //--------------------------------------------------------------------------
-    SCInputRef Input_EnableBarCountdown = sc.Input[32];
-    SCInputRef Input_BarCountdownTextColor = sc.Input[33];
-    SCInputRef Input_BarCountdownBackgroundColor = sc.Input[34];
+    SCInputRef Input_EnableBarCountdown = sc.Input[30];
+    SCInputRef Input_BarCountdownTextColor = sc.Input[31];
+    SCInputRef Input_BarCountdownBackgroundColor = sc.Input[32];
 
     //--------------------------------------------------------------------------
     // SetDefaults Block
@@ -373,16 +371,7 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
         //----------------------------------------------------------------------
         Input_EnableClock.Name = "Enable Clock Display";
         Input_EnableClock.SetYesNo(true);
-        Input_EnableClock.SetDescription("Show a real-time clock in the header using Sierra Chart's timezone setting.");
-
-        Input_ClockTimezoneOffset.Name = "(Unused) Legacy Timezone Offset";
-        Input_ClockTimezoneOffset.SetInt(0);
-        Input_ClockTimezoneOffset.SetIntLimits(-12, 14);
-        Input_ClockTimezoneOffset.SetDescription("No longer used. Clock now uses Sierra Chart's timezone from Chart Settings > Session Times.");
-
-        Input_ClockTimezoneLabel.Name = "Clock Timezone Label";
-        Input_ClockTimezoneLabel.SetString("Chart TZ");
-        Input_ClockTimezoneLabel.SetDescription("Label to display after the time. Set to match your Sierra Chart timezone (e.g., MST, EST, UTC).");
+        Input_EnableClock.SetDescription("Show a real-time clock in the header. Timezone is automatically detected from Sierra Chart settings.");
 
         Input_ClockTextColor.Name = "Clock Text Color";
         Input_ClockTextColor.SetColor(RGB(0, 0, 0));  // Black
@@ -409,6 +398,55 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
 
         return;
     }
+
+    //--------------------------------------------------------------------------
+    // Helper: Convert SierraChart TimeZone enum to abbreviation string
+    //--------------------------------------------------------------------------
+    auto GetTimezoneAbbreviation = [](int ChartTimeZone) -> const char*
+    {
+        switch (ChartTimeZone)
+        {
+            case TIMEZONE_UTC:                return "UTC";
+            case TIMEZONE_EASTERN:            return "EST";
+            case TIMEZONE_CENTRAL:            return "CST";
+            case TIMEZONE_MOUNTAIN:           return "MST";
+            case TIMEZONE_PACIFIC:            return "PST";
+            case TIMEZONE_ARIZONA:            return "AZ";
+            case TIMEZONE_HAWAII:             return "HST";
+            case TIMEZONE_ALASKA:             return "AKST";
+            case TIMEZONE_ATLANTIC:           return "AST";
+            case TIMEZONE_NEWFOUNDLAND:       return "NST";
+            case TIMEZONE_LONDON:             return "GMT";
+            case TIMEZONE_AMSTERDAM:          return "CET";
+            case TIMEZONE_ATHENS:             return "EET";
+            case TIMEZONE_MOSCOW:             return "MSK";
+            case TIMEZONE_TOKYO:              return "JST";
+            case TIMEZONE_HONG_KONG:          return "HKT";
+            case TIMEZONE_SINGAPORE:          return "SGT";
+            case TIMEZONE_SYDNEY:             return "AEST";
+            case TIMEZONE_AUCKLAND:           return "NZST";
+            case TIMEZONE_INDIA:              return "IST";
+            case TIMEZONE_DUBAI:              return "GST";
+            case TIMEZONE_BANGKOK:            return "ICT";
+            case TIMEZONE_KOLKATA:            return "IST";
+            case TIMEZONE_SEOUL:              return "KST";
+            case TIMEZONE_TAIPEI:             return "CST";
+            case TIMEZONE_BRISBANE:           return "AEST";
+            case TIMEZONE_PERTH:              return "AWST";
+            case TIMEZONE_ADELAIDE:           return "ACST";
+            case TIMEZONE_DARWIN:             return "ACST";
+            case TIMEZONE_HOBART:             return "AEST";
+            case TIMEZONE_WELLINGTON:         return "NZST";
+            case TIMEZONE_SAMOA:              return "SST";
+            case TIMEZONE_FIJI:               return "FJT";
+            case TIMEZONE_GUAM:               return "ChST";
+            case TIMEZONE_MIDWAY:             return "SST";
+            case TIMEZONE_CHATHAM:            return "CHAST";
+            case TIMEZONE_TONGA:              return "TOT";
+            case TIMEZONE_KIRITIMATI:         return "LINT";
+            default:                          return "TZ";
+        }
+    };
 
     //--------------------------------------------------------------------------
     // Update Subgraph Colors from Inputs (allows runtime color changes)
@@ -502,20 +540,21 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
             }
         };
 
-        // Helper to format remaining time
+        // Helper to format remaining time as H:MM:SS or M:SS
         auto FormatRemaining = [](int Seconds) -> SCString
         {
             int Hours = Seconds / 3600;
             int Minutes = (Seconds % 3600) / 60;
+            int Secs = Seconds % 60;
 
             SCString Result;
             if (Hours > 0)
             {
-                Result.Format("%dh %dm", Hours, Minutes);
+                Result.Format("%d:%02d:%02d", Hours, Minutes, Secs);
             }
             else
             {
-                Result.Format("%dm", Minutes);
+                Result.Format("%d:%02d", Minutes, Secs);
             }
             return Result;
         };
@@ -534,8 +573,8 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
             }
         };
 
-        // Start building the header string
-        SCString HeaderText;
+        // Start building the header string with study name
+        SCString HeaderText = "Market Schedule";
 
         //----------------------------------------------------------------------
         // Clock Section
@@ -554,9 +593,9 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
                 DisplayHours = 12;
 
             SCString ClockText;
-            ClockText.Format("[%d:%02d:%02d %s %s (%02d:%02d)]",
+            ClockText.Format(" | [%d:%02d:%02d %s %s (%02d:%02d)]",
                 DisplayHours, Minutes, Seconds, AmPm,
-                Input_ClockTimezoneLabel.GetString(),
+                GetTimezoneAbbreviation(sc.ChartTimeZone),
                 Hours, Minutes);
 
             HeaderText += ClockText;
@@ -649,7 +688,10 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
                 int SecsRemaining = SettlementHaltEnd - CurrentTime;
                 if (SecsRemaining < 0) SecsRemaining = 0;
                 SCString EventText;
-                EventText.Format("SETTLEMENT (%s)", FormatRemaining(SecsRemaining).GetChars());
+                EventText.Format("Settlement %s - %s (%s)",
+                    FormatTimeOfDay(SettlementHaltStart).GetChars(),
+                    FormatTimeOfDay(SettlementHaltEnd).GetChars(),
+                    FormatRemaining(SecsRemaining).GetChars());
                 HeaderText += EventText;
                 FirstActive = false;
             }
@@ -660,7 +702,10 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
                 int SecsRemaining = PostCloseEnd - CurrentTime;
                 if (SecsRemaining < 0) SecsRemaining = 0;
                 SCString EventText;
-                EventText.Format("POST-CLOSE (%s)", FormatRemaining(SecsRemaining).GetChars());
+                EventText.Format("Post-Close %s - %s (%s)",
+                    FormatTimeOfDay(SettlementHaltEnd).GetChars(),
+                    FormatTimeOfDay(PostCloseEnd).GetChars(),
+                    FormatRemaining(SecsRemaining).GetChars());
                 HeaderText += EventText;
                 FirstActive = false;
             }
@@ -671,7 +716,10 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
                 int SecsRemaining = OvernightPauseEnd - CurrentTime;
                 if (SecsRemaining < 0) SecsRemaining = 0;
                 SCString EventText;
-                EventText.Format("OVERNIGHT (%s)", FormatRemaining(SecsRemaining).GetChars());
+                EventText.Format("Overnight %s - %s (%s)",
+                    FormatTimeOfDay(PostCloseEnd).GetChars(),
+                    FormatTimeOfDay(OvernightPauseEnd).GetChars(),
+                    FormatRemaining(SecsRemaining).GetChars());
                 HeaderText += EventText;
                 FirstActive = false;
             }
@@ -746,8 +794,11 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
             }
         }
 
+        // Set the dynamic header
+        sc.GraphName = HeaderText;
+
         //----------------------------------------------------------------------
-        // Bar Countdown Section
+        // Bar Countdown - Pinned to Right Side using Drawing Tool
         //----------------------------------------------------------------------
         if (Input_EnableBarCountdown.GetYesNo())
         {
@@ -769,21 +820,42 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
             SCString CountdownText;
             if (CountdownHours > 0)
             {
-                CountdownText.Format(" | Bar: %d:%02d:%02d", CountdownHours, CountdownMinutes, CountdownSecs);
+                CountdownText.Format("Bar: %d:%02d:%02d", CountdownHours, CountdownMinutes, CountdownSecs);
             }
             else if (CountdownMinutes > 0)
             {
-                CountdownText.Format(" | Bar: %d:%02d", CountdownMinutes, CountdownSecs);
+                CountdownText.Format("Bar: %d:%02d", CountdownMinutes, CountdownSecs);
             }
             else
             {
-                CountdownText.Format(" | Bar: %ds", CountdownSecs);
+                CountdownText.Format("Bar: %ds", CountdownSecs);
             }
-            HeaderText += CountdownText;
-        }
 
-        // Set the dynamic header
-        sc.GraphName = HeaderText;
+            // Get the last visible bar for right-side positioning
+            int LastVisibleBar = sc.IndexOfLastVisibleBar;
+            if (LastVisibleBar < 0)
+                LastVisibleBar = sc.ArraySize - 1;
+
+            SCDateTime RightDateTime = sc.BaseDateTimeIn[LastVisibleBar];
+
+            // Draw bar countdown on the right side at the top of the region
+            s_UseTool Tool;
+            Tool.Clear();
+            Tool.ChartNumber = sc.ChartNumber;
+            Tool.DrawingType = DRAWING_TEXT;
+            Tool.BeginDateTime = RightDateTime;
+            Tool.BeginValue = 9.5f;  // Near top of scale (scale is 0-10)
+            Tool.Color = Input_BarCountdownTextColor.GetColor();
+            Tool.FontSize = 10;
+            Tool.FontBold = true;
+            Tool.Text = CountdownText;
+            Tool.TextAlignment = DT_RIGHT | DT_VCENTER;
+            Tool.AddMethod = UTAM_ADD_OR_ADJUST;
+            Tool.LineNumber = 48000;  // Unique line number for bar countdown
+            Tool.Region = sc.GraphRegion;
+
+            sc.UseTool(Tool);
+        }
     }
 
     //--------------------------------------------------------------------------
@@ -799,13 +871,13 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
     const float NEWYORK_BOTTOM = 4.0f;
     const float NEWYORK_TOP = 5.0f;
 
-    // CME Schedule (upper section)
-    const float SETTLEMENT_BOTTOM = 6.0f;
-    const float SETTLEMENT_TOP = 7.0f;
+    // CME Schedule (upper section, top to bottom: Settlement, Post-Close, Overnight)
+    const float OVERNIGHT_BOTTOM = 6.0f;
+    const float OVERNIGHT_TOP = 7.0f;
     const float POSTCLOSE_BOTTOM = 7.0f;
     const float POSTCLOSE_TOP = 8.0f;
-    const float OVERNIGHT_BOTTOM = 8.0f;
-    const float OVERNIGHT_TOP = 9.0f;
+    const float SETTLEMENT_BOTTOM = 8.0f;
+    const float SETTLEMENT_TOP = 9.0f;
 
     //--------------------------------------------------------------------------
     // Get Current Bar Time
@@ -959,20 +1031,21 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
         // Unique line numbers for label drawing tools
         const int LABEL_BASE = 49000;
 
-        // Helper lambda to format time duration as "Xh Ym" or "Ym" if less than 1 hour
+        // Helper lambda to format time duration as H:MM:SS or M:SS
         auto FormatDuration = [](int Seconds) -> SCString
         {
             int Hours = Seconds / 3600;
             int Minutes = (Seconds % 3600) / 60;
+            int Secs = Seconds % 60;
 
             SCString Result;
             if (Hours > 0)
             {
-                Result.Format("%dh %dm", Hours, Minutes);
+                Result.Format("%d:%02d:%02d", Hours, Minutes, Secs);
             }
             else
             {
-                Result.Format("%dm", Minutes);
+                Result.Format("%d:%02d", Minutes, Secs);
             }
             return Result;
         };
@@ -1128,8 +1201,8 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
     //--------------------------------------------------------------------------
     if (Input_EnableProjection.GetYesNo() && sc.Index == sc.ArraySize - 1)
     {
-        // Get the current chart time
-        SCDateTime CurrentDateTime = sc.BaseDateTimeIn[sc.Index];
+        // Use current system time for projection (works even without live data)
+        SCDateTime CurrentDateTime = sc.CurrentSystemDateTime;
         int CurrentTime = CurrentDateTime.GetTimeInSeconds();
         int CurrentDate = CurrentDateTime.GetDate();
 
