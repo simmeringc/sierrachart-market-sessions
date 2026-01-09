@@ -548,10 +548,14 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
             if (DisplayHours == 0)
                 DisplayHours = 12;
 
+            const char* TzLabel = Input_ClockTimezoneLabel.GetString();
+            if (TzLabel == nullptr || TzLabel[0] == '\0')
+                TzLabel = "TZ";
+
             SCString ClockText;
             ClockText.Format(" | [%d:%02d:%02d %s %s (%02d:%02d:%02d)]",
                 DisplayHours, Minutes, Seconds, AmPm,
-                Input_ClockTimezoneLabel.GetString(),
+                TzLabel,
                 Hours, Minutes, Seconds);
 
             HeaderText += ClockText;
