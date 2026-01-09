@@ -114,15 +114,16 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
     // Input References - Clock Settings
     //--------------------------------------------------------------------------
     SCInputRef Input_EnableClock = sc.Input[27];
-    SCInputRef Input_ClockTextColor = sc.Input[28];
-    SCInputRef Input_ClockBackgroundColor = sc.Input[29];
+    SCInputRef Input_ClockTimezoneLabel = sc.Input[28];
+    SCInputRef Input_ClockTextColor = sc.Input[29];
+    SCInputRef Input_ClockBackgroundColor = sc.Input[30];
 
     //--------------------------------------------------------------------------
     // Input References - Bar Countdown Settings
     //--------------------------------------------------------------------------
-    SCInputRef Input_EnableBarCountdown = sc.Input[30];
-    SCInputRef Input_BarCountdownTextColor = sc.Input[31];
-    SCInputRef Input_BarCountdownBackgroundColor = sc.Input[32];
+    SCInputRef Input_EnableBarCountdown = sc.Input[31];
+    SCInputRef Input_BarCountdownTextColor = sc.Input[32];
+    SCInputRef Input_BarCountdownBackgroundColor = sc.Input[33];
 
     //--------------------------------------------------------------------------
     // SetDefaults Block
@@ -371,7 +372,11 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
         //----------------------------------------------------------------------
         Input_EnableClock.Name = "Enable Clock Display";
         Input_EnableClock.SetYesNo(true);
-        Input_EnableClock.SetDescription("Show a real-time clock in the header. Timezone is automatically detected from Sierra Chart settings.");
+        Input_EnableClock.SetDescription("Show a real-time clock in the header.");
+
+        Input_ClockTimezoneLabel.Name = "Clock Timezone Label";
+        Input_ClockTimezoneLabel.SetString("MST");
+        Input_ClockTimezoneLabel.SetDescription("Timezone abbreviation to display (e.g., MST, EST, CST, PST, UTC).");
 
         Input_ClockTextColor.Name = "Clock Text Color";
         Input_ClockTextColor.SetColor(RGB(0, 0, 0));  // Black
@@ -543,25 +548,11 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
             if (DisplayHours == 0)
                 DisplayHours = 12;
 
-            // Get timezone string safely
-            SCString TimezoneStr;
-            if (sc.GetChartTimeZone != nullptr)
-                TimezoneStr = sc.GetChartTimeZone(sc.ChartNumber);
-
             SCString ClockText;
-            if (TimezoneStr.GetLength() > 0)
-            {
-                ClockText.Format(" | [%d:%02d:%02d %s %s (%02d:%02d:%02d)]",
-                    DisplayHours, Minutes, Seconds, AmPm,
-                    TimezoneStr.GetChars(),
-                    Hours, Minutes, Seconds);
-            }
-            else
-            {
-                ClockText.Format(" | [%d:%02d:%02d %s (%02d:%02d:%02d)]",
-                    DisplayHours, Minutes, Seconds, AmPm,
-                    Hours, Minutes, Seconds);
-            }
+            ClockText.Format(" | [%d:%02d:%02d %s %s (%02d:%02d:%02d)]",
+                DisplayHours, Minutes, Seconds, AmPm,
+                Input_ClockTimezoneLabel.GetString(),
+                Hours, Minutes, Seconds);
 
             HeaderText += ClockText;
         }
