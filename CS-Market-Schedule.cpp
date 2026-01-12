@@ -143,7 +143,7 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
 
         // Fixed scale for the session bands
         sc.ScaleRangeType = SCALE_USERDEFINED;
-        sc.ScaleRangeTop = 10.0f;
+        sc.ScaleRangeTop = 11.0f;
         sc.ScaleRangeBottom = 0.0f;
 
         //----------------------------------------------------------------------
@@ -443,20 +443,15 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
     };
 
     //--------------------------------------------------------------------------
-    // Helper Lambda: Format time in seconds to "H:MM AM/PM" format
+    // Helper Lambda: Format time in seconds to "HH:MM" military time format
     //--------------------------------------------------------------------------
     auto FormatTimeOfDay = [](int TimeInSeconds) -> SCString
     {
         int Hours = TimeInSeconds / 3600;
         int Minutes = (TimeInSeconds % 3600) / 60;
 
-        const char* AmPm = (Hours >= 12) ? "PM" : "AM";
-        int DisplayHours = Hours % 12;
-        if (DisplayHours == 0)
-            DisplayHours = 12;
-
         SCString Result;
-        Result.Format("%d:%02d %s", DisplayHours, Minutes, AmPm);
+        Result.Format("%02d:%02d", Hours, Minutes);
         return Result;
     };
 
@@ -519,7 +514,7 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
         SCString HeaderText = "Market Schedule";
 
         //----------------------------------------------------------------------
-        // Clock Section
+        // Clock Section - Military time first, 12-hour with AM/PM in parens
         //----------------------------------------------------------------------
         if (Input_EnableClock.GetYesNo())
         {
@@ -539,10 +534,10 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
                 TzLabel = "TZ";
 
             SCString ClockText;
-            ClockText.Format(" | %d:%02d:%02d %s %s (%02d:%02d:%02d)",
-                DisplayHours, Minutes, Seconds, AmPm,
+            ClockText.Format(" | %02d:%02d:%02d %s (%d:%02d:%02d %s)",
+                Hours, Minutes, Seconds,
                 TzLabel,
-                Hours, Minutes, Seconds);
+                DisplayHours, Minutes, Seconds, AmPm);
 
             HeaderText += ClockText;
         }
@@ -822,13 +817,15 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
     const float NEWYORK_BOTTOM = 4.0f;
     const float NEWYORK_TOP = 5.0f;
 
+    // Gap at level 5-6 separates trading sessions from CME schedule
+
     // CME Schedule (upper section, top to bottom: Settlement, Post-Close, Overnight)
-    const float OVERNIGHT_BOTTOM = 5.0f;
-    const float OVERNIGHT_TOP = 6.0f;
-    const float POSTCLOSE_BOTTOM = 6.0f;
-    const float POSTCLOSE_TOP = 7.0f;
-    const float SETTLEMENT_BOTTOM = 7.0f;
-    const float SETTLEMENT_TOP = 8.0f;
+    const float OVERNIGHT_BOTTOM = 6.0f;
+    const float OVERNIGHT_TOP = 7.0f;
+    const float POSTCLOSE_BOTTOM = 7.0f;
+    const float POSTCLOSE_TOP = 8.0f;
+    const float SETTLEMENT_BOTTOM = 8.0f;
+    const float SETTLEMENT_TOP = 9.0f;
 
     //--------------------------------------------------------------------------
     // Get Current Bar Time
