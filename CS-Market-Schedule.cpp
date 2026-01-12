@@ -62,14 +62,6 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
     SCSubgraphRef Subgraph_OvernightTop = sc.Subgraph[12];
     SCSubgraphRef Subgraph_OvernightBottom = sc.Subgraph[13];
 
-    // Weekend Close (Y-level 5-6) - Red ribbon on Friday after market close
-    SCSubgraphRef Subgraph_WeekendCloseTop = sc.Subgraph[14];
-    SCSubgraphRef Subgraph_WeekendCloseBottom = sc.Subgraph[15];
-
-    // Weekend Open (Y-level 0-1) - Green ribbon on Sunday when market opens
-    SCSubgraphRef Subgraph_WeekendOpenTop = sc.Subgraph[16];
-    SCSubgraphRef Subgraph_WeekendOpenBottom = sc.Subgraph[17];
-
     //--------------------------------------------------------------------------
     // Input References - Session Enable/Disable
     //--------------------------------------------------------------------------
@@ -78,7 +70,6 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
     SCInputRef Input_EnableLondonSession = sc.Input[2];
     SCInputRef Input_EnableNewYorkSession = sc.Input[3];
     SCInputRef Input_EnableCMESchedule = sc.Input[4];
-    SCInputRef Input_EnableWeekendMarkers = sc.Input[34];
 
     //--------------------------------------------------------------------------
     // Input References - Session Times
@@ -101,12 +92,6 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
     SCInputRef Input_OvernightPauseEnd = sc.Input[16];
 
     //--------------------------------------------------------------------------
-    // Input References - Weekend Times
-    //--------------------------------------------------------------------------
-    SCInputRef Input_WeekendStartTime = sc.Input[37];
-    SCInputRef Input_WeekendEndTime = sc.Input[38];
-
-    //--------------------------------------------------------------------------
     // Input References - Colors
     //--------------------------------------------------------------------------
     SCInputRef Input_SydneyColor = sc.Input[17];
@@ -116,8 +101,6 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
     SCInputRef Input_SettlementColor = sc.Input[21];
     SCInputRef Input_PostCloseColor = sc.Input[22];
     SCInputRef Input_OvernightColor = sc.Input[23];
-    SCInputRef Input_WeekendCloseColor = sc.Input[35];
-    SCInputRef Input_WeekendOpenColor = sc.Input[36];
 
     //--------------------------------------------------------------------------
     // Input References - Display Options
@@ -255,32 +238,6 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
         Subgraph_OvernightBottom.DrawZeros = false;
 
         //----------------------------------------------------------------------
-        // Subgraph Configuration - Weekend Close
-        //----------------------------------------------------------------------
-        Subgraph_WeekendCloseTop.Name = "Weekend Close Top";
-        Subgraph_WeekendCloseTop.DrawStyle = DRAWSTYLE_FILL_RECTANGLE_TOP;
-        Subgraph_WeekendCloseTop.PrimaryColor = RGB(180, 40, 40);  // Red
-        Subgraph_WeekendCloseTop.DrawZeros = false;
-
-        Subgraph_WeekendCloseBottom.Name = "Weekend Close Bottom";
-        Subgraph_WeekendCloseBottom.DrawStyle = DRAWSTYLE_FILL_RECTANGLE_BOTTOM;
-        Subgraph_WeekendCloseBottom.PrimaryColor = RGB(180, 40, 40);
-        Subgraph_WeekendCloseBottom.DrawZeros = false;
-
-        //----------------------------------------------------------------------
-        // Subgraph Configuration - Weekend Open
-        //----------------------------------------------------------------------
-        Subgraph_WeekendOpenTop.Name = "Weekend Open Top";
-        Subgraph_WeekendOpenTop.DrawStyle = DRAWSTYLE_FILL_RECTANGLE_TOP;
-        Subgraph_WeekendOpenTop.PrimaryColor = RGB(40, 180, 40);  // Green
-        Subgraph_WeekendOpenTop.DrawZeros = false;
-
-        Subgraph_WeekendOpenBottom.Name = "Weekend Open Bottom";
-        Subgraph_WeekendOpenBottom.DrawStyle = DRAWSTYLE_FILL_RECTANGLE_BOTTOM;
-        Subgraph_WeekendOpenBottom.PrimaryColor = RGB(40, 180, 40);
-        Subgraph_WeekendOpenBottom.DrawZeros = false;
-
-        //----------------------------------------------------------------------
         // Input Configuration - Session Enable/Disable
         //----------------------------------------------------------------------
         Input_EnableSydneySession.Name = "Enable Sydney Session";
@@ -302,10 +259,6 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
         Input_EnableCMESchedule.Name = "Enable CME Schedule Display";
         Input_EnableCMESchedule.SetYesNo(true);
         Input_EnableCMESchedule.SetDescription("Show CME halt periods: Settlement Halt, Post-Close, and Overnight Pause.");
-
-        Input_EnableWeekendMarkers.Name = "Enable Weekend Markers";
-        Input_EnableWeekendMarkers.SetYesNo(true);
-        Input_EnableWeekendMarkers.SetDescription("Show Weekend Close (Friday) and Weekend Open (Sunday) markers.");
 
         //----------------------------------------------------------------------
         // Input Configuration - Session Times (defaults in Mountain Time)
@@ -362,17 +315,6 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
         Input_OvernightPauseEnd.SetDescription("Overnight pause end, market reopens. Default: 4:00 PM MT (CME: 5:00 PM CT).");
 
         //----------------------------------------------------------------------
-        // Input Configuration - Weekend Times
-        //----------------------------------------------------------------------
-        Input_WeekendStartTime.Name = "Weekend Start Time (Friday Close)";
-        Input_WeekendStartTime.SetTime(HMS_TIME(15, 0, 0));  // 3:00 PM MT (4:00 PM CT)
-        Input_WeekendStartTime.SetDescription("Time when weekend begins (Friday market close). Default: 3:00 PM MT (CME: 4:00 PM CT).");
-
-        Input_WeekendEndTime.Name = "Weekend End Time (Sunday Open)";
-        Input_WeekendEndTime.SetTime(HMS_TIME(16, 0, 0));  // 4:00 PM MT (5:00 PM CT)
-        Input_WeekendEndTime.SetDescription("Time when weekend ends (Sunday market open). Default: 4:00 PM MT (CME: 5:00 PM CT).");
-
-        //----------------------------------------------------------------------
         // Input Configuration - Colors
         //----------------------------------------------------------------------
         Input_SydneyColor.Name = "Sydney Session Color";
@@ -402,14 +344,6 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
         Input_OvernightColor.Name = "Overnight Pause Color";
         Input_OvernightColor.SetColor(RGB(60, 60, 80));  // Dark Slate Blue - night/closed
         Input_OvernightColor.SetDescription("Color for Overnight Pause band. Default: Dark slate (night).");
-
-        Input_WeekendCloseColor.Name = "Weekend Close Color";
-        Input_WeekendCloseColor.SetColor(RGB(180, 40, 40));  // Red - market closed
-        Input_WeekendCloseColor.SetDescription("Color for Weekend Close band (Friday). Default: Red.");
-
-        Input_WeekendOpenColor.Name = "Weekend Open Color";
-        Input_WeekendOpenColor.SetColor(RGB(40, 180, 40));  // Green - market opening
-        Input_WeekendOpenColor.SetDescription("Color for Weekend Open band (Sunday). Default: Green.");
 
         //----------------------------------------------------------------------
         // Input Configuration - Display Options
@@ -472,10 +406,6 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
     Subgraph_PostCloseBottom.PrimaryColor = Input_PostCloseColor.GetColor();
     Subgraph_OvernightTop.PrimaryColor = Input_OvernightColor.GetColor();
     Subgraph_OvernightBottom.PrimaryColor = Input_OvernightColor.GetColor();
-    Subgraph_WeekendCloseTop.PrimaryColor = Input_WeekendCloseColor.GetColor();
-    Subgraph_WeekendCloseBottom.PrimaryColor = Input_WeekendCloseColor.GetColor();
-    Subgraph_WeekendOpenTop.PrimaryColor = Input_WeekendOpenColor.GetColor();
-    Subgraph_WeekendOpenBottom.PrimaryColor = Input_WeekendOpenColor.GetColor();
 
     //--------------------------------------------------------------------------
     // Read Session Times from Inputs
@@ -494,10 +424,6 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
     int SettlementHaltEnd = Input_SettlementHaltEnd.GetTime();
     int PostCloseEnd = Input_PostCloseEnd.GetTime();
     int OvernightPauseEnd = Input_OvernightPauseEnd.GetTime();
-
-    // Weekend times
-    int WeekendStartTime = Input_WeekendStartTime.GetTime();
-    int WeekendEndTime = Input_WeekendEndTime.GetTime();
 
     //--------------------------------------------------------------------------
     // Helper Lambda: Check if time is within a session (handles midnight crossing)
@@ -539,7 +465,8 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
     //--------------------------------------------------------------------------
     if (sc.Index == sc.ArraySize - 1)
     {
-        int CurrentTime = sc.BaseDateTimeIn[sc.Index].GetTimeInSeconds();
+        // Use system time for real-time timer updates
+        int CurrentTime = sc.CurrentSystemDateTime.GetTimeInSeconds();
 
         // Helper to calculate time remaining until session end
         auto GetSecondsUntilEnd = [](int CurrentTime, int SessionEnd) -> int
@@ -640,18 +567,8 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
         bool OvernightActive = Input_EnableCMESchedule.GetYesNo() &&
                               (CurrentTime >= PostCloseEnd && CurrentTime < OvernightPauseEnd);
 
-        // Weekend markers - need day of week from current bar
-        int CurrentDayOfWeek = sc.BaseDateTimeIn[sc.Index].GetDayOfWeek();
-        int WeekendCloseEnd = WeekendStartTime + 3600;  // 1 hour after weekend close begins
-        int WeekendOpenEnd = WeekendEndTime + 3600;  // 1 hour after weekend open begins
-        bool WeekendCloseActive = Input_EnableWeekendMarkers.GetYesNo() &&
-                                  (CurrentDayOfWeek == 5) && (CurrentTime >= WeekendStartTime) && (CurrentTime < WeekendCloseEnd);
-        bool WeekendOpenActive = Input_EnableWeekendMarkers.GetYesNo() &&
-                                 (CurrentDayOfWeek == 0) && (CurrentTime >= WeekendEndTime) && (CurrentTime < WeekendOpenEnd);
-
         bool AnySessionActive = SydneyActive || TokyoActive || LondonActive || NewYorkActive ||
-                               SettlementActive || PostCloseActive || OvernightActive ||
-                               WeekendCloseActive || WeekendOpenActive;
+                               SettlementActive || PostCloseActive || OvernightActive;
 
         HeaderText += " | Active: ";
 
@@ -752,34 +669,6 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
                 HeaderText += EventText;
                 FirstActive = false;
             }
-
-            if (WeekendCloseActive)
-            {
-                if (!FirstActive) HeaderText += ", ";
-                int SecsRemaining = WeekendCloseEnd - CurrentTime;
-                if (SecsRemaining < 0) SecsRemaining = 0;
-                SCString EventText;
-                EventText.Format("Weekend Close %s - %s (%s left)",
-                    FormatTimeOfDay(WeekendStartTime).GetChars(),
-                    FormatTimeOfDay(WeekendCloseEnd).GetChars(),
-                    FormatRemaining(SecsRemaining).GetChars());
-                HeaderText += EventText;
-                FirstActive = false;
-            }
-
-            if (WeekendOpenActive)
-            {
-                if (!FirstActive) HeaderText += ", ";
-                int SecsRemaining = WeekendOpenEnd - CurrentTime;
-                if (SecsRemaining < 0) SecsRemaining = 0;
-                SCString EventText;
-                EventText.Format("Weekend Open %s - %s (%s left)",
-                    FormatTimeOfDay(WeekendEndTime).GetChars(),
-                    FormatTimeOfDay(WeekendOpenEnd).GetChars(),
-                    FormatRemaining(SecsRemaining).GetChars());
-                HeaderText += EventText;
-                FirstActive = false;
-            }
         }
 
         //----------------------------------------------------------------------
@@ -848,21 +737,6 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
                 int SecsUntil = GetSecondsUntilStart(CurrentTime, PostCloseEnd);
                 if (SecsUntil < MinSecondsUntil) MinSecondsUntil = SecsUntil;
                 NextSessions[NextSessionCount++] = {"Overnight", SecsUntil, PostCloseEnd, OvernightPauseEnd};
-            }
-
-            // Weekend markers
-            if (Input_EnableWeekendMarkers.GetYesNo() && !WeekendCloseActive && CurrentDayOfWeek == 5)
-            {
-                int SecsUntil = GetSecondsUntilStart(CurrentTime, WeekendStartTime);
-                if (SecsUntil < MinSecondsUntil) MinSecondsUntil = SecsUntil;
-                NextSessions[NextSessionCount++] = {"Weekend Close", SecsUntil, WeekendStartTime, WeekendCloseEnd};
-            }
-
-            if (Input_EnableWeekendMarkers.GetYesNo() && !WeekendOpenActive && CurrentDayOfWeek == 0)
-            {
-                int SecsUntil = GetSecondsUntilStart(CurrentTime, WeekendEndTime);
-                if (SecsUntil < MinSecondsUntil) MinSecondsUntil = SecsUntil;
-                NextSessions[NextSessionCount++] = {"Weekend Open", SecsUntil, WeekendEndTime, WeekendOpenEnd};
             }
 
             // Display all sessions that share the minimum time
@@ -938,10 +812,6 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
     //--------------------------------------------------------------------------
     // Y-Level Constants for Session Bands
     //--------------------------------------------------------------------------
-    // Weekend Open (bottom, before Sydney)
-    const float WEEKENDOPEN_BOTTOM = 0.0f;
-    const float WEEKENDOPEN_TOP = 1.0f;
-
     // Sessions (bottom to top)
     const float SYDNEY_BOTTOM = 1.0f;
     const float SYDNEY_TOP = 2.0f;
@@ -952,17 +822,13 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
     const float NEWYORK_BOTTOM = 4.0f;
     const float NEWYORK_TOP = 5.0f;
 
-    // Weekend Close (after sessions, before CME events)
-    const float WEEKENDCLOSE_BOTTOM = 5.0f;
-    const float WEEKENDCLOSE_TOP = 6.0f;
-
     // CME Schedule (upper section, top to bottom: Settlement, Post-Close, Overnight)
-    const float OVERNIGHT_BOTTOM = 6.0f;
-    const float OVERNIGHT_TOP = 7.0f;
-    const float POSTCLOSE_BOTTOM = 7.0f;
-    const float POSTCLOSE_TOP = 8.0f;
-    const float SETTLEMENT_BOTTOM = 8.0f;
-    const float SETTLEMENT_TOP = 9.0f;
+    const float OVERNIGHT_BOTTOM = 5.0f;
+    const float OVERNIGHT_TOP = 6.0f;
+    const float POSTCLOSE_BOTTOM = 6.0f;
+    const float POSTCLOSE_TOP = 7.0f;
+    const float SETTLEMENT_BOTTOM = 7.0f;
+    const float SETTLEMENT_TOP = 8.0f;
 
     //--------------------------------------------------------------------------
     // Get Current Bar Time
@@ -1098,53 +964,6 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
     }
 
     //--------------------------------------------------------------------------
-    // Render Weekend Markers
-    //--------------------------------------------------------------------------
-    if (Input_EnableWeekendMarkers.GetYesNo())
-    {
-        // Get day of week: 0=Sunday, 1=Monday, ..., 5=Friday, 6=Saturday
-        int DayOfWeek = sc.BaseDateTimeIn[sc.Index].GetDayOfWeek();
-
-        // Weekend Close: Friday when market closes (WeekendStartTime for 1 hour)
-        int WeekendCloseEnd = WeekendStartTime + 3600;  // 1 hour after weekend close begins
-        bool IsWeekendClose = (DayOfWeek == 5) && (BarTime >= WeekendStartTime) && (BarTime < WeekendCloseEnd);
-
-        if (IsWeekendClose)
-        {
-            Subgraph_WeekendCloseTop[sc.Index] = WEEKENDCLOSE_TOP;
-            Subgraph_WeekendCloseBottom[sc.Index] = WEEKENDCLOSE_BOTTOM;
-        }
-        else
-        {
-            Subgraph_WeekendCloseTop[sc.Index] = WEEKENDCLOSE_BOTTOM;
-            Subgraph_WeekendCloseBottom[sc.Index] = WEEKENDCLOSE_BOTTOM;
-        }
-
-        // Weekend Open: Sunday when market reopens (WeekendEndTime for 1 hour)
-        int WeekendOpenEnd = WeekendEndTime + 3600;  // 1 hour after weekend open begins
-        bool IsWeekendOpen = (DayOfWeek == 0) && (BarTime >= WeekendEndTime) && (BarTime < WeekendOpenEnd);
-
-        if (IsWeekendOpen)
-        {
-            Subgraph_WeekendOpenTop[sc.Index] = WEEKENDOPEN_TOP;
-            Subgraph_WeekendOpenBottom[sc.Index] = WEEKENDOPEN_BOTTOM;
-        }
-        else
-        {
-            Subgraph_WeekendOpenTop[sc.Index] = WEEKENDOPEN_BOTTOM;
-            Subgraph_WeekendOpenBottom[sc.Index] = WEEKENDOPEN_BOTTOM;
-        }
-    }
-    else
-    {
-        // Weekend markers disabled
-        Subgraph_WeekendCloseTop[sc.Index] = WEEKENDCLOSE_BOTTOM;
-        Subgraph_WeekendCloseBottom[sc.Index] = WEEKENDCLOSE_BOTTOM;
-        Subgraph_WeekendOpenTop[sc.Index] = WEEKENDOPEN_BOTTOM;
-        Subgraph_WeekendOpenBottom[sc.Index] = WEEKENDOPEN_BOTTOM;
-    }
-
-    //--------------------------------------------------------------------------
     // Draw Static Session Labels with Dynamic Time Info (Pinned to Left Side)
     // Labels are white for visibility across all ribbon colors
     //--------------------------------------------------------------------------
@@ -1157,8 +976,8 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
 
         SCDateTime LabelDateTime = sc.BaseDateTimeIn[FirstVisibleBar];
 
-        // Get current time for calculating remaining/until times
-        int CurrentTime = sc.BaseDateTimeIn[sc.Index].GetTimeInSeconds();
+        // Get current time for calculating remaining/until times (use system time for real-time updates)
+        int CurrentTime = sc.CurrentSystemDateTime.GetTimeInSeconds();
 
         // Unique line numbers for label drawing tools
         const int LABEL_BASE = 49000;
@@ -1317,131 +1136,6 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
                                  SettlementHaltEnd, PostCloseEnd);
             DrawCMELabelWithTime("Overnight", (OVERNIGHT_TOP + OVERNIGHT_BOTTOM) / 2.0f, 6,
                                  PostCloseEnd, OvernightPauseEnd);
-        }
-
-        // Draw Weekend marker labels with timers
-        if (Input_EnableWeekendMarkers.GetYesNo())
-        {
-            int LabelDayOfWeek = sc.BaseDateTimeIn[sc.Index].GetDayOfWeek();
-            int WeekendCloseEndTime = WeekendStartTime + 3600;  // 1 hour after weekend close begins
-            int WeekendOpenEndTime = WeekendEndTime + 3600;  // 1 hour after weekend open begins
-
-            // Weekend Close label (Friday)
-            {
-                bool InWeekendClose = (LabelDayOfWeek == 5) && (CurrentTime >= WeekendStartTime) && (CurrentTime < WeekendCloseEndTime);
-                SCString LabelText;
-
-                if (InWeekendClose)
-                {
-                    int SecsRemaining = WeekendCloseEndTime - CurrentTime;
-                    if (SecsRemaining < 0) SecsRemaining = 0;
-                    LabelText.Format("Weekend Close (%s left)", FormatDuration(SecsRemaining).GetChars());
-                }
-                else
-                {
-                    // Calculate days until Friday (day 5)
-                    int DaysUntilFriday;
-                    if (LabelDayOfWeek < 5)
-                    {
-                        DaysUntilFriday = 5 - LabelDayOfWeek;
-                    }
-                    else if (LabelDayOfWeek == 5 && CurrentTime < WeekendStartTime)
-                    {
-                        DaysUntilFriday = 0;  // It's Friday but before close time
-                    }
-                    else
-                    {
-                        DaysUntilFriday = 7 - LabelDayOfWeek + 5;  // Next Friday
-                    }
-
-                    int SecsUntilFriday = DaysUntilFriday * 86400;
-                    int SecsUntilEventTime;
-                    if (DaysUntilFriday == 0)
-                    {
-                        SecsUntilEventTime = WeekendStartTime - CurrentTime;
-                    }
-                    else
-                    {
-                        SecsUntilEventTime = SecsUntilFriday - CurrentTime + WeekendStartTime;
-                    }
-                    if (SecsUntilEventTime < 0) SecsUntilEventTime += 7 * 86400;
-
-                    LabelText.Format("Weekend Close (in %s)", FormatDuration(SecsUntilEventTime).GetChars());
-                }
-
-                s_UseTool Tool;
-                Tool.Clear();
-                Tool.ChartNumber = sc.ChartNumber;
-                Tool.DrawingType = DRAWING_TEXT;
-                Tool.BeginDateTime = LabelDateTime;
-                Tool.BeginValue = (WEEKENDCLOSE_TOP + WEEKENDCLOSE_BOTTOM) / 2.0f;
-                Tool.Color = RGB(255, 255, 255);  // White for visibility
-                Tool.FontSize = 9;
-                Tool.FontBold = true;
-                Tool.Text = LabelText;
-                Tool.TextAlignment = DT_LEFT | DT_VCENTER;
-                Tool.AddMethod = UTAM_ADD_OR_ADJUST;
-                Tool.LineNumber = LABEL_BASE + 7;
-                Tool.Region = sc.GraphRegion;
-                sc.UseTool(Tool);
-            }
-
-            // Weekend Open label (Sunday)
-            {
-                bool InWeekendOpen = (LabelDayOfWeek == 0) && (CurrentTime >= WeekendEndTime) && (CurrentTime < WeekendOpenEndTime);
-                SCString LabelText;
-
-                if (InWeekendOpen)
-                {
-                    int SecsRemaining = WeekendOpenEndTime - CurrentTime;
-                    if (SecsRemaining < 0) SecsRemaining = 0;
-                    LabelText.Format("Weekend Open (%s left)", FormatDuration(SecsRemaining).GetChars());
-                }
-                else
-                {
-                    // Calculate days until Sunday (day 0)
-                    int DaysUntilSunday;
-                    if (LabelDayOfWeek == 0 && CurrentTime < WeekendEndTime)
-                    {
-                        DaysUntilSunday = 0;  // It's Sunday but before open time
-                    }
-                    else
-                    {
-                        DaysUntilSunday = 7 - LabelDayOfWeek;  // Next Sunday
-                        if (DaysUntilSunday == 7) DaysUntilSunday = 0;  // Already Sunday, past open
-                    }
-
-                    int SecsUntilSunday = DaysUntilSunday * 86400;
-                    int SecsUntilEventTime;
-                    if (DaysUntilSunday == 0)
-                    {
-                        SecsUntilEventTime = WeekendEndTime - CurrentTime;
-                    }
-                    else
-                    {
-                        SecsUntilEventTime = SecsUntilSunday - CurrentTime + WeekendEndTime;
-                    }
-                    if (SecsUntilEventTime < 0) SecsUntilEventTime += 7 * 86400;
-
-                    LabelText.Format("Weekend Open (in %s)", FormatDuration(SecsUntilEventTime).GetChars());
-                }
-
-                s_UseTool Tool;
-                Tool.Clear();
-                Tool.ChartNumber = sc.ChartNumber;
-                Tool.DrawingType = DRAWING_TEXT;
-                Tool.BeginDateTime = LabelDateTime;
-                Tool.BeginValue = (WEEKENDOPEN_TOP + WEEKENDOPEN_BOTTOM) / 2.0f;
-                Tool.Color = RGB(255, 255, 255);  // White for visibility
-                Tool.FontSize = 9;
-                Tool.FontBold = true;
-                Tool.Text = LabelText;
-                Tool.TextAlignment = DT_LEFT | DT_VCENTER;
-                Tool.AddMethod = UTAM_ADD_OR_ADJUST;
-                Tool.LineNumber = LABEL_BASE + 8;
-                Tool.Region = sc.GraphRegion;
-                sc.UseTool(Tool);
-            }
         }
     }
 }
