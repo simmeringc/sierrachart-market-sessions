@@ -122,8 +122,6 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
     //--------------------------------------------------------------------------
     // Input References - Display Options
     //--------------------------------------------------------------------------
-    SCInputRef Input_EnableProjection = sc.Input[24];
-    SCInputRef Input_ProjectionHours = sc.Input[25];
     SCInputRef Input_ShowLabels = sc.Input[26];
     // Note: Labels are displayed in white for visibility across all ribbon colors
 
@@ -416,15 +414,6 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
         //----------------------------------------------------------------------
         // Input Configuration - Display Options
         //----------------------------------------------------------------------
-        Input_EnableProjection.Name = "Enable Future Projection";
-        Input_EnableProjection.SetYesNo(true);
-        Input_EnableProjection.SetDescription("Project future sessions using drawing tools.");
-
-        Input_ProjectionHours.Name = "Projection Hours Ahead";
-        Input_ProjectionHours.SetInt(24);
-        Input_ProjectionHours.SetIntLimits(1, 72);
-        Input_ProjectionHours.SetDescription("Number of hours to project sessions into the future.");
-
         Input_ShowLabels.Name = "Show Session Labels";
         Input_ShowLabels.SetYesNo(true);
         Input_ShowLabels.SetDescription("Display text labels on the left side of each session band for easy identification.");
@@ -1453,145 +1442,6 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
                 Tool.Region = sc.GraphRegion;
                 sc.UseTool(Tool);
             }
-        }
-    }
-
-    //--------------------------------------------------------------------------
-    // Future Session Projection (Drawing Tools) - Only on Last Bar
-    //--------------------------------------------------------------------------
-    if (Input_EnableProjection.GetYesNo() && sc.Index == sc.ArraySize - 1)
-    {
-        // Use current system time for projection (works even without live data)
-        SCDateTime CurrentDateTime = sc.CurrentSystemDateTime;
-        int CurrentTime = CurrentDateTime.GetTimeInSeconds();
-
-        // Calculate projection end time (24 hours ahead by default)
-        int ProjectionHours = Input_ProjectionHours.GetInt();
-        SCDateTime ProjectionEndDateTime = CurrentDateTime;
-        ProjectionEndDateTime += (ProjectionHours / 24.0);  // Add hours as fraction of days
-
-        // Unique line numbers for drawing tools (base number for this study)
-        const int LINE_BASE = 50000;
-
-        // Helper lambda to draw future session blocks (not extending current sessions)
-        auto DrawProjectedSession = [&](int SessionStart, int SessionEnd, float YBottom, float YTop,
-                                        COLORREF Color, int LineOffset) -> void
-        {
-            // Calculate seconds until next session start from current time
-            int SecondsToSessionStart;
-            if (SessionStart > CurrentTime)
-            {
-                SecondsToSessionStart = SessionStart - CurrentTime;
-            }
-            else
-            {
-                // Session start is tomorrow
-                SecondsToSessionStart = (86400 - CurrentTime) + SessionStart;
-            }
-
-            // Calculate session duration
-            int SessionDuration;
-            if (SessionEnd > SessionStart)
-            {
-                SessionDuration = SessionEnd - SessionStart;
-            }
-            else
-            {
-                // Crosses midnight
-                SessionDuration = (86400 - SessionStart) + SessionEnd;
-            }
-
-            // Draw future session blocks within projection window
-            for (int occurrence = 0; occurrence < 2; occurrence++)
-            {
-                int OffsetToStart = SecondsToSessionStart + (occurrence * 86400);
-
-                // Check if this occurrence falls within our projection window
-                if (OffsetToStart > ProjectionHours * 3600)
-                    break;
-
-                SCDateTime SessionStartDT = CurrentDateTime;
-                SessionStartDT += (OffsetToStart / 86400.0);  // Convert seconds to days
-
-                SCDateTime SessionEndDT = SessionStartDT;
-                SessionEndDT += (SessionDuration / 86400.0);  // Convert seconds to days
-
-                // Clamp to projection window
-                if (SessionEndDT > ProjectionEndDateTime)
-                    SessionEndDT = ProjectionEndDateTime;
-
-                // Don't draw if session starts after projection window
-                if (SessionStartDT > ProjectionEndDateTime)
-                    break;
-
-                s_UseTool Tool;
-                Tool.Clear();
-                Tool.ChartNumber = sc.ChartNumber;
-                Tool.DrawingType = DRAWING_RECTANGLEHIGHLIGHT;
-                Tool.BeginDateTime = SessionStartDT;
-                Tool.EndDateTime = SessionEndDT;
-                Tool.BeginValue = YBottom;
-                Tool.EndValue = YTop;
-                Tool.Color = Color;
-                Tool.SecondaryColor = Color;
-                Tool.TransparencyLevel = 50;
-                Tool.AddMethod = UTAM_ADD_OR_ADJUST;
-                Tool.LineNumber = LINE_BASE + LineOffset + occurrence;
-                Tool.Region = sc.GraphRegion;
-
-                sc.UseTool(Tool);
-            }
-        };
-
-        // Draw projected sessions if enabled
-        if (Input_EnableSydneySession.GetYesNo())
-        {
-            DrawProjectedSession(SydneyStart, SydneyEnd, SYDNEY_BOTTOM, SYDNEY_TOP,
-                                 Input_SydneyColor.GetColor(), 0);
-        }
-
-        if (Input_EnableTokyoSession.GetYesNo())
-        {
-            DrawProjectedSession(TokyoStart, TokyoEnd, TOKYO_BOTTOM, TOKYO_TOP,
-                                 Input_TokyoColor.GetColor(), 100);
-        }
-
-        if (Input_EnableLondonSession.GetYesNo())
-        {
-            DrawProjectedSession(LondonStart, LondonEnd, LONDON_BOTTOM, LONDON_TOP,
-                                 Input_LondonColor.GetColor(), 200);
-        }
-
-        if (Input_EnableNewYorkSession.GetYesNo())
-        {
-            DrawProjectedSession(NewYorkStart, NewYorkEnd, NEWYORK_BOTTOM, NEWYORK_TOP,
-                                 Input_NewYorkColor.GetColor(), 300);
-        }
-
-        // Draw projected CME schedule events
-        if (Input_EnableCMESchedule.GetYesNo())
-        {
-            DrawProjectedSession(SettlementHaltStart, SettlementHaltEnd, SETTLEMENT_BOTTOM, SETTLEMENT_TOP,
-                                 Input_SettlementColor.GetColor(), 400);
-
-            DrawProjectedSession(SettlementHaltEnd, PostCloseEnd, POSTCLOSE_BOTTOM, POSTCLOSE_TOP,
-                                 Input_PostCloseColor.GetColor(), 500);
-
-            DrawProjectedSession(PostCloseEnd, OvernightPauseEnd, OVERNIGHT_BOTTOM, OVERNIGHT_TOP,
-                                 Input_OvernightColor.GetColor(), 600);
-        }
-
-        // Draw projected weekend markers
-        if (Input_EnableWeekendMarkers.GetYesNo())
-        {
-            int WeekendCloseEnd = WeekendStartTime + 3600;  // 1 hour duration
-            int WeekendOpenEnd = WeekendEndTime + 3600;  // 1 hour duration
-
-            DrawProjectedSession(WeekendStartTime, WeekendCloseEnd, WEEKENDCLOSE_BOTTOM, WEEKENDCLOSE_TOP,
-                                 Input_WeekendCloseColor.GetColor(), 700);
-
-            DrawProjectedSession(WeekendEndTime, WeekendOpenEnd, WEEKENDOPEN_BOTTOM, WEEKENDOPEN_TOP,
-                                 Input_WeekendOpenColor.GetColor(), 800);
         }
     }
 }
