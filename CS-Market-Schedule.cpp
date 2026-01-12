@@ -143,7 +143,7 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
 
         // Fixed scale for the session bands
         sc.ScaleRangeType = SCALE_USERDEFINED;
-        sc.ScaleRangeTop = 11.0f;
+        sc.ScaleRangeTop = 10.0f;
         sc.ScaleRangeBottom = 0.0f;
 
         //----------------------------------------------------------------------
