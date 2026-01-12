@@ -101,6 +101,12 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
     SCInputRef Input_OvernightPauseEnd = sc.Input[16];
 
     //--------------------------------------------------------------------------
+    // Input References - Weekend Times
+    //--------------------------------------------------------------------------
+    SCInputRef Input_WeekendStartTime = sc.Input[37];
+    SCInputRef Input_WeekendEndTime = sc.Input[38];
+
+    //--------------------------------------------------------------------------
     // Input References - Colors
     //--------------------------------------------------------------------------
     SCInputRef Input_SydneyColor = sc.Input[17];
@@ -152,7 +158,7 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
         sc.GraphRegion = 1;  // Separate region from main price chart
         sc.AutoLoop = 1;     // Automatic bar-by-bar processing
         sc.DrawZeros = false;
-        sc.UpdateAlways = 1; // Update on every chart change (scroll, zoom, etc.) for pinned labels
+        sc.UpdateAlways = 1; // Update continuously for real-time clock and timers
 
         // Fixed scale for the session bands
         sc.ScaleRangeType = SCALE_USERDEFINED;
@@ -358,6 +364,17 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
         Input_OvernightPauseEnd.SetDescription("Overnight pause end, market reopens. Default: 4:00 PM MT (CME: 5:00 PM CT).");
 
         //----------------------------------------------------------------------
+        // Input Configuration - Weekend Times
+        //----------------------------------------------------------------------
+        Input_WeekendStartTime.Name = "Weekend Start Time (Friday Close)";
+        Input_WeekendStartTime.SetTime(HMS_TIME(15, 0, 0));  // 3:00 PM MT (4:00 PM CT)
+        Input_WeekendStartTime.SetDescription("Time when weekend begins (Friday market close). Default: 3:00 PM MT (CME: 4:00 PM CT).");
+
+        Input_WeekendEndTime.Name = "Weekend End Time (Sunday Open)";
+        Input_WeekendEndTime.SetTime(HMS_TIME(16, 0, 0));  // 4:00 PM MT (5:00 PM CT)
+        Input_WeekendEndTime.SetDescription("Time when weekend ends (Sunday market open). Default: 4:00 PM MT (CME: 5:00 PM CT).");
+
+        //----------------------------------------------------------------------
         // Input Configuration - Colors
         //----------------------------------------------------------------------
         Input_SydneyColor.Name = "Sydney Session Color";
@@ -489,6 +506,10 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
     int PostCloseEnd = Input_PostCloseEnd.GetTime();
     int OvernightPauseEnd = Input_OvernightPauseEnd.GetTime();
 
+    // Weekend times
+    int WeekendStartTime = Input_WeekendStartTime.GetTime();
+    int WeekendEndTime = Input_WeekendEndTime.GetTime();
+
     //--------------------------------------------------------------------------
     // Helper Lambda: Check if time is within a session (handles midnight crossing)
     //--------------------------------------------------------------------------
@@ -602,7 +623,7 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
                 TzLabel = "TZ";
 
             SCString ClockText;
-            ClockText.Format(" | [%d:%02d:%02d %s %s (%02d:%02d:%02d)]",
+            ClockText.Format(" | %d:%02d:%02d %s %s (%02d:%02d:%02d)",
                 DisplayHours, Minutes, Seconds, AmPm,
                 TzLabel,
                 Hours, Minutes, Seconds);
@@ -632,17 +653,18 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
 
         // Weekend markers - need day of week from current bar
         int CurrentDayOfWeek = sc.BaseDateTimeIn[sc.Index].GetDayOfWeek();
-        int WeekendOpenEnd = OvernightPauseEnd + 3600;  // 1 hour after market open
+        int WeekendCloseEnd = WeekendStartTime + 3600;  // 1 hour after weekend close begins
+        int WeekendOpenEnd = WeekendEndTime + 3600;  // 1 hour after weekend open begins
         bool WeekendCloseActive = Input_EnableWeekendMarkers.GetYesNo() &&
-                                  (CurrentDayOfWeek == 5) && (CurrentTime >= PostCloseEnd) && (CurrentTime < OvernightPauseEnd);
+                                  (CurrentDayOfWeek == 5) && (CurrentTime >= WeekendStartTime) && (CurrentTime < WeekendCloseEnd);
         bool WeekendOpenActive = Input_EnableWeekendMarkers.GetYesNo() &&
-                                 (CurrentDayOfWeek == 0) && (CurrentTime >= OvernightPauseEnd) && (CurrentTime < WeekendOpenEnd);
+                                 (CurrentDayOfWeek == 0) && (CurrentTime >= WeekendEndTime) && (CurrentTime < WeekendOpenEnd);
 
         bool AnySessionActive = SydneyActive || TokyoActive || LondonActive || NewYorkActive ||
                                SettlementActive || PostCloseActive || OvernightActive ||
                                WeekendCloseActive || WeekendOpenActive;
 
-        HeaderText += " Active: ";
+        HeaderText += " | Active: ";
 
         if (!AnySessionActive)
         {
@@ -745,12 +767,12 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
             if (WeekendCloseActive)
             {
                 if (!FirstActive) HeaderText += ", ";
-                int SecsRemaining = OvernightPauseEnd - CurrentTime;
+                int SecsRemaining = WeekendCloseEnd - CurrentTime;
                 if (SecsRemaining < 0) SecsRemaining = 0;
                 SCString EventText;
                 EventText.Format("Weekend Close %s - %s (%s left)",
-                    FormatTimeOfDay(PostCloseEnd).GetChars(),
-                    FormatTimeOfDay(OvernightPauseEnd).GetChars(),
+                    FormatTimeOfDay(WeekendStartTime).GetChars(),
+                    FormatTimeOfDay(WeekendCloseEnd).GetChars(),
                     FormatRemaining(SecsRemaining).GetChars());
                 HeaderText += EventText;
                 FirstActive = false;
@@ -763,7 +785,7 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
                 if (SecsRemaining < 0) SecsRemaining = 0;
                 SCString EventText;
                 EventText.Format("Weekend Open %s - %s (%s left)",
-                    FormatTimeOfDay(OvernightPauseEnd).GetChars(),
+                    FormatTimeOfDay(WeekendEndTime).GetChars(),
                     FormatTimeOfDay(WeekendOpenEnd).GetChars(),
                     FormatRemaining(SecsRemaining).GetChars());
                 HeaderText += EventText;
@@ -775,68 +797,106 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
         // Next Session Section
         //----------------------------------------------------------------------
         {
-            const char* NextSessionName = nullptr;
-            int NextSecondsUntil = 999999;
-            int NextStart = 0;
-            int NextEnd = 0;
+            // Structure to hold next session info
+            struct NextSessionInfo {
+                const char* Name;
+                int SecondsUntil;
+                int Start;
+                int End;
+            };
 
+            // Array to hold all potential next sessions
+            NextSessionInfo NextSessions[12];
+            int NextSessionCount = 0;
+            int MinSecondsUntil = 999999;
+
+            // Forex sessions
             if (Input_EnableSydneySession.GetYesNo() && !SydneyActive)
             {
                 int SecsUntil = GetSecondsUntilStart(CurrentTime, SydneyStart);
-                if (SecsUntil < NextSecondsUntil)
-                {
-                    NextSessionName = "Sydney";
-                    NextSecondsUntil = SecsUntil;
-                    NextStart = SydneyStart;
-                    NextEnd = SydneyEnd;
-                }
+                if (SecsUntil < MinSecondsUntil) MinSecondsUntil = SecsUntil;
+                NextSessions[NextSessionCount++] = {"Sydney", SecsUntil, SydneyStart, SydneyEnd};
             }
 
             if (Input_EnableTokyoSession.GetYesNo() && !TokyoActive)
             {
                 int SecsUntil = GetSecondsUntilStart(CurrentTime, TokyoStart);
-                if (SecsUntil < NextSecondsUntil)
-                {
-                    NextSessionName = "Tokyo";
-                    NextSecondsUntil = SecsUntil;
-                    NextStart = TokyoStart;
-                    NextEnd = TokyoEnd;
-                }
+                if (SecsUntil < MinSecondsUntil) MinSecondsUntil = SecsUntil;
+                NextSessions[NextSessionCount++] = {"Tokyo", SecsUntil, TokyoStart, TokyoEnd};
             }
 
             if (Input_EnableLondonSession.GetYesNo() && !LondonActive)
             {
                 int SecsUntil = GetSecondsUntilStart(CurrentTime, LondonStart);
-                if (SecsUntil < NextSecondsUntil)
-                {
-                    NextSessionName = "London";
-                    NextSecondsUntil = SecsUntil;
-                    NextStart = LondonStart;
-                    NextEnd = LondonEnd;
-                }
+                if (SecsUntil < MinSecondsUntil) MinSecondsUntil = SecsUntil;
+                NextSessions[NextSessionCount++] = {"London", SecsUntil, LondonStart, LondonEnd};
             }
 
             if (Input_EnableNewYorkSession.GetYesNo() && !NewYorkActive)
             {
                 int SecsUntil = GetSecondsUntilStart(CurrentTime, NewYorkStart);
-                if (SecsUntil < NextSecondsUntil)
-                {
-                    NextSessionName = "New York";
-                    NextSecondsUntil = SecsUntil;
-                    NextStart = NewYorkStart;
-                    NextEnd = NewYorkEnd;
-                }
+                if (SecsUntil < MinSecondsUntil) MinSecondsUntil = SecsUntil;
+                NextSessions[NextSessionCount++] = {"New York", SecsUntil, NewYorkStart, NewYorkEnd};
             }
 
-            if (NextSessionName != nullptr && NextSecondsUntil < 999999)
+            // CME events
+            if (Input_EnableCMESchedule.GetYesNo() && !SettlementActive)
             {
-                SCString NextText;
-                NextText.Format(" | Next: %s %s - %s (in %s)",
-                    NextSessionName,
-                    FormatTimeOfDay(NextStart).GetChars(),
-                    FormatTimeOfDay(NextEnd).GetChars(),
-                    FormatRemaining(NextSecondsUntil).GetChars());
-                HeaderText += NextText;
+                int SecsUntil = GetSecondsUntilStart(CurrentTime, SettlementHaltStart);
+                if (SecsUntil < MinSecondsUntil) MinSecondsUntil = SecsUntil;
+                NextSessions[NextSessionCount++] = {"Settlement", SecsUntil, SettlementHaltStart, SettlementHaltEnd};
+            }
+
+            if (Input_EnableCMESchedule.GetYesNo() && !PostCloseActive)
+            {
+                int SecsUntil = GetSecondsUntilStart(CurrentTime, SettlementHaltEnd);
+                if (SecsUntil < MinSecondsUntil) MinSecondsUntil = SecsUntil;
+                NextSessions[NextSessionCount++] = {"Post-Close", SecsUntil, SettlementHaltEnd, PostCloseEnd};
+            }
+
+            if (Input_EnableCMESchedule.GetYesNo() && !OvernightActive)
+            {
+                int SecsUntil = GetSecondsUntilStart(CurrentTime, PostCloseEnd);
+                if (SecsUntil < MinSecondsUntil) MinSecondsUntil = SecsUntil;
+                NextSessions[NextSessionCount++] = {"Overnight", SecsUntil, PostCloseEnd, OvernightPauseEnd};
+            }
+
+            // Weekend markers
+            if (Input_EnableWeekendMarkers.GetYesNo() && !WeekendCloseActive && CurrentDayOfWeek == 5)
+            {
+                int SecsUntil = GetSecondsUntilStart(CurrentTime, WeekendStartTime);
+                if (SecsUntil < MinSecondsUntil) MinSecondsUntil = SecsUntil;
+                NextSessions[NextSessionCount++] = {"Weekend Close", SecsUntil, WeekendStartTime, WeekendCloseEnd};
+            }
+
+            if (Input_EnableWeekendMarkers.GetYesNo() && !WeekendOpenActive && CurrentDayOfWeek == 0)
+            {
+                int SecsUntil = GetSecondsUntilStart(CurrentTime, WeekendEndTime);
+                if (SecsUntil < MinSecondsUntil) MinSecondsUntil = SecsUntil;
+                NextSessions[NextSessionCount++] = {"Weekend Open", SecsUntil, WeekendEndTime, WeekendOpenEnd};
+            }
+
+            // Display all sessions that share the minimum time
+            if (MinSecondsUntil < 999999)
+            {
+                HeaderText += " | Next: ";
+                bool FirstNext = true;
+
+                for (int i = 0; i < NextSessionCount; i++)
+                {
+                    if (NextSessions[i].SecondsUntil == MinSecondsUntil)
+                    {
+                        if (!FirstNext) HeaderText += ", ";
+                        SCString NextText;
+                        NextText.Format("%s %s - %s (in %s)",
+                            NextSessions[i].Name,
+                            FormatTimeOfDay(NextSessions[i].Start).GetChars(),
+                            FormatTimeOfDay(NextSessions[i].End).GetChars(),
+                            FormatRemaining(NextSessions[i].SecondsUntil).GetChars());
+                        HeaderText += NextText;
+                        FirstNext = false;
+                    }
+                }
             }
         }
 
@@ -1056,9 +1116,9 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
         // Get day of week: 0=Sunday, 1=Monday, ..., 5=Friday, 6=Saturday
         int DayOfWeek = sc.BaseDateTimeIn[sc.Index].GetDayOfWeek();
 
-        // Weekend Close: Friday during Overnight Pause (last trading period before weekend)
-        // This is when data actually exists - PostCloseEnd (3:00 PM) to OvernightPauseEnd (4:00 PM)
-        bool IsWeekendClose = (DayOfWeek == 5) && (BarTime >= PostCloseEnd) && (BarTime < OvernightPauseEnd);
+        // Weekend Close: Friday when market closes (WeekendStartTime for 1 hour)
+        int WeekendCloseEnd = WeekendStartTime + 3600;  // 1 hour after weekend close begins
+        bool IsWeekendClose = (DayOfWeek == 5) && (BarTime >= WeekendStartTime) && (BarTime < WeekendCloseEnd);
 
         if (IsWeekendClose)
         {
@@ -1071,10 +1131,9 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
             Subgraph_WeekendCloseBottom[sc.Index] = WEEKENDCLOSE_BOTTOM;
         }
 
-        // Weekend Open: Sunday when market reopens (OvernightPauseEnd = 4:00 PM MT)
-        // Show for 1 hour from market open on Sunday (first trading period of the week)
-        int WeekendOpenEnd = OvernightPauseEnd + 3600;  // 1 hour after market open
-        bool IsWeekendOpen = (DayOfWeek == 0) && (BarTime >= OvernightPauseEnd) && (BarTime < WeekendOpenEnd);
+        // Weekend Open: Sunday when market reopens (WeekendEndTime for 1 hour)
+        int WeekendOpenEnd = WeekendEndTime + 3600;  // 1 hour after weekend open begins
+        bool IsWeekendOpen = (DayOfWeek == 0) && (BarTime >= WeekendEndTime) && (BarTime < WeekendOpenEnd);
 
         if (IsWeekendOpen)
         {
@@ -1275,24 +1334,50 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
         if (Input_EnableWeekendMarkers.GetYesNo())
         {
             int LabelDayOfWeek = sc.BaseDateTimeIn[sc.Index].GetDayOfWeek();
-            int WeekendOpenEndTime = OvernightPauseEnd + 3600;
+            int WeekendCloseEndTime = WeekendStartTime + 3600;  // 1 hour after weekend close begins
+            int WeekendOpenEndTime = WeekendEndTime + 3600;  // 1 hour after weekend open begins
 
-            // Weekend Close label
+            // Weekend Close label (Friday)
             {
-                bool InWeekendClose = (LabelDayOfWeek == 5) && (CurrentTime >= PostCloseEnd) && (CurrentTime < OvernightPauseEnd);
+                bool InWeekendClose = (LabelDayOfWeek == 5) && (CurrentTime >= WeekendStartTime) && (CurrentTime < WeekendCloseEndTime);
                 SCString LabelText;
 
                 if (InWeekendClose)
                 {
-                    int SecsRemaining = OvernightPauseEnd - CurrentTime;
+                    int SecsRemaining = WeekendCloseEndTime - CurrentTime;
                     if (SecsRemaining < 0) SecsRemaining = 0;
                     LabelText.Format("Weekend Close (%s left)", FormatDuration(SecsRemaining).GetChars());
                 }
                 else
                 {
-                    // Calculate time until next Friday's Weekend Close (PostCloseEnd on Friday)
-                    // This is complex - for simplicity just show static label when not active
-                    LabelText = "Weekend Close";
+                    // Calculate days until Friday (day 5)
+                    int DaysUntilFriday;
+                    if (LabelDayOfWeek < 5)
+                    {
+                        DaysUntilFriday = 5 - LabelDayOfWeek;
+                    }
+                    else if (LabelDayOfWeek == 5 && CurrentTime < WeekendStartTime)
+                    {
+                        DaysUntilFriday = 0;  // It's Friday but before close time
+                    }
+                    else
+                    {
+                        DaysUntilFriday = 7 - LabelDayOfWeek + 5;  // Next Friday
+                    }
+
+                    int SecsUntilFriday = DaysUntilFriday * 86400;
+                    int SecsUntilEventTime;
+                    if (DaysUntilFriday == 0)
+                    {
+                        SecsUntilEventTime = WeekendStartTime - CurrentTime;
+                    }
+                    else
+                    {
+                        SecsUntilEventTime = SecsUntilFriday - CurrentTime + WeekendStartTime;
+                    }
+                    if (SecsUntilEventTime < 0) SecsUntilEventTime += 7 * 86400;
+
+                    LabelText.Format("Weekend Close (in %s)", FormatDuration(SecsUntilEventTime).GetChars());
                 }
 
                 s_UseTool Tool;
@@ -1312,9 +1397,9 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
                 sc.UseTool(Tool);
             }
 
-            // Weekend Open label
+            // Weekend Open label (Sunday)
             {
-                bool InWeekendOpen = (LabelDayOfWeek == 0) && (CurrentTime >= OvernightPauseEnd) && (CurrentTime < WeekendOpenEndTime);
+                bool InWeekendOpen = (LabelDayOfWeek == 0) && (CurrentTime >= WeekendEndTime) && (CurrentTime < WeekendOpenEndTime);
                 SCString LabelText;
 
                 if (InWeekendOpen)
@@ -1325,8 +1410,31 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
                 }
                 else
                 {
-                    // Show static label when not active
-                    LabelText = "Weekend Open";
+                    // Calculate days until Sunday (day 0)
+                    int DaysUntilSunday;
+                    if (LabelDayOfWeek == 0 && CurrentTime < WeekendEndTime)
+                    {
+                        DaysUntilSunday = 0;  // It's Sunday but before open time
+                    }
+                    else
+                    {
+                        DaysUntilSunday = 7 - LabelDayOfWeek;  // Next Sunday
+                        if (DaysUntilSunday == 7) DaysUntilSunday = 0;  // Already Sunday, past open
+                    }
+
+                    int SecsUntilSunday = DaysUntilSunday * 86400;
+                    int SecsUntilEventTime;
+                    if (DaysUntilSunday == 0)
+                    {
+                        SecsUntilEventTime = WeekendEndTime - CurrentTime;
+                    }
+                    else
+                    {
+                        SecsUntilEventTime = SecsUntilSunday - CurrentTime + WeekendEndTime;
+                    }
+                    if (SecsUntilEventTime < 0) SecsUntilEventTime += 7 * 86400;
+
+                    LabelText.Format("Weekend Open (in %s)", FormatDuration(SecsUntilEventTime).GetChars());
                 }
 
                 s_UseTool Tool;
@@ -1360,7 +1468,7 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
         // Calculate projection end time (24 hours ahead by default)
         int ProjectionHours = Input_ProjectionHours.GetInt();
         SCDateTime ProjectionEndDateTime = CurrentDateTime;
-        ProjectionEndDateTime += (ProjectionHours * 3600);  // Add hours in seconds
+        ProjectionEndDateTime += (ProjectionHours / 24.0);  // Add hours as fraction of days
 
         // Unique line numbers for drawing tools (base number for this study)
         const int LINE_BASE = 50000;
@@ -1403,10 +1511,10 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
                     break;
 
                 SCDateTime SessionStartDT = CurrentDateTime;
-                SessionStartDT += OffsetToStart;
+                SessionStartDT += (OffsetToStart / 86400.0);  // Convert seconds to days
 
                 SCDateTime SessionEndDT = SessionStartDT;
-                SessionEndDT += SessionDuration;
+                SessionEndDT += (SessionDuration / 86400.0);  // Convert seconds to days
 
                 // Clamp to projection window
                 if (SessionEndDT > ProjectionEndDateTime)
@@ -1471,6 +1579,19 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
 
             DrawProjectedSession(PostCloseEnd, OvernightPauseEnd, OVERNIGHT_BOTTOM, OVERNIGHT_TOP,
                                  Input_OvernightColor.GetColor(), 600);
+        }
+
+        // Draw projected weekend markers
+        if (Input_EnableWeekendMarkers.GetYesNo())
+        {
+            int WeekendCloseEnd = WeekendStartTime + 3600;  // 1 hour duration
+            int WeekendOpenEnd = WeekendEndTime + 3600;  // 1 hour duration
+
+            DrawProjectedSession(WeekendStartTime, WeekendCloseEnd, WEEKENDCLOSE_BOTTOM, WEEKENDCLOSE_TOP,
+                                 Input_WeekendCloseColor.GetColor(), 700);
+
+            DrawProjectedSession(WeekendEndTime, WeekendOpenEnd, WEEKENDOPEN_BOTTOM, WEEKENDOPEN_TOP,
+                                 Input_WeekendOpenColor.GetColor(), 800);
         }
     }
 }
