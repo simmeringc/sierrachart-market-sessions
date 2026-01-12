@@ -894,11 +894,39 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
 
     //--------------------------------------------------------------------------
     // Render CME Schedule Bands
+    // Note: CME markets are closed during these periods, so no bar data exists.
+    // We render on the LAST bar before each period starts so the ribbon is visible.
     //--------------------------------------------------------------------------
     if (Input_EnableCMESchedule.GetYesNo())
     {
+        // Get next bar's time (if exists) to check if we're the last bar before a period
+        int NextBarTime = -1;
+        if (sc.Index < sc.ArraySize - 1)
+        {
+            NextBarTime = sc.BaseDateTimeIn[sc.Index + 1].GetTimeInSeconds();
+        }
+
+        // Helper: Check if this bar is the last one before a given start time
+        // Returns true if current bar is before start AND next bar is at or after start
+        auto IsLastBarBefore = [&](int PeriodStart) -> bool
+        {
+            if (BarTime < PeriodStart)
+            {
+                // Check if next bar jumps past or to the period start
+                if (NextBarTime == -1)
+                {
+                    // Last bar in chart - check if we're close to period start
+                    return (PeriodStart - BarTime) <= 3600;  // Within 1 hour
+                }
+                return (NextBarTime >= PeriodStart);
+            }
+            return false;
+        };
+
         // Settlement Halt (SettlementHaltStart to SettlementHaltEnd)
-        if (BarTime >= SettlementHaltStart && BarTime < SettlementHaltEnd)
+        // Show on bars during the period OR on the last bar before the period
+        if ((BarTime >= SettlementHaltStart && BarTime < SettlementHaltEnd) ||
+            IsLastBarBefore(SettlementHaltStart))
         {
             Subgraph_SettlementTop[sc.Index] = SETTLEMENT_TOP;
             Subgraph_SettlementBottom[sc.Index] = SETTLEMENT_BOTTOM;
@@ -910,7 +938,9 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
         }
 
         // Post-Close (SettlementHaltEnd to PostCloseEnd)
-        if (BarTime >= SettlementHaltEnd && BarTime < PostCloseEnd)
+        // Show on bars during the period OR on the last bar before the period
+        if ((BarTime >= SettlementHaltEnd && BarTime < PostCloseEnd) ||
+            IsLastBarBefore(SettlementHaltEnd))
         {
             Subgraph_PostCloseTop[sc.Index] = POSTCLOSE_TOP;
             Subgraph_PostCloseBottom[sc.Index] = POSTCLOSE_BOTTOM;
@@ -922,34 +952,29 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
         }
 
         // Overnight Pause (PostCloseEnd to OvernightPauseEnd)
+        // Show on bars during the period OR on the last bar before the period
         // This may cross midnight in some timezone configurations
+        bool InOvernightPeriod = false;
         if (PostCloseEnd < OvernightPauseEnd)
         {
             // Normal case: does not cross midnight
-            if (BarTime >= PostCloseEnd && BarTime < OvernightPauseEnd)
-            {
-                Subgraph_OvernightTop[sc.Index] = OVERNIGHT_TOP;
-                Subgraph_OvernightBottom[sc.Index] = OVERNIGHT_BOTTOM;
-            }
-            else
-            {
-                Subgraph_OvernightTop[sc.Index] = OVERNIGHT_BOTTOM;
-                Subgraph_OvernightBottom[sc.Index] = OVERNIGHT_BOTTOM;
-            }
+            InOvernightPeriod = (BarTime >= PostCloseEnd && BarTime < OvernightPauseEnd);
         }
         else
         {
             // Crosses midnight
-            if (BarTime >= PostCloseEnd || BarTime < OvernightPauseEnd)
-            {
-                Subgraph_OvernightTop[sc.Index] = OVERNIGHT_TOP;
-                Subgraph_OvernightBottom[sc.Index] = OVERNIGHT_BOTTOM;
-            }
-            else
-            {
-                Subgraph_OvernightTop[sc.Index] = OVERNIGHT_BOTTOM;
-                Subgraph_OvernightBottom[sc.Index] = OVERNIGHT_BOTTOM;
-            }
+            InOvernightPeriod = (BarTime >= PostCloseEnd || BarTime < OvernightPauseEnd);
+        }
+
+        if (InOvernightPeriod || IsLastBarBefore(PostCloseEnd))
+        {
+            Subgraph_OvernightTop[sc.Index] = OVERNIGHT_TOP;
+            Subgraph_OvernightBottom[sc.Index] = OVERNIGHT_BOTTOM;
+        }
+        else
+        {
+            Subgraph_OvernightTop[sc.Index] = OVERNIGHT_BOTTOM;
+            Subgraph_OvernightBottom[sc.Index] = OVERNIGHT_BOTTOM;
         }
     }
     else
