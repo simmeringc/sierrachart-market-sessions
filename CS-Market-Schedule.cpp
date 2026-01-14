@@ -63,63 +63,58 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
     SCSubgraphRef Subgraph_OvernightBottom = sc.Subgraph[13];
 
     //--------------------------------------------------------------------------
-    // Input References - Session Enable/Disable
+    // Input References - Display Settings
     //--------------------------------------------------------------------------
-    SCInputRef Input_EnableSydneySession = sc.Input[0];
-    SCInputRef Input_EnableTokyoSession = sc.Input[1];
-    SCInputRef Input_EnableLondonSession = sc.Input[2];
-    SCInputRef Input_EnableNewYorkSession = sc.Input[3];
-    SCInputRef Input_EnableCMESchedule = sc.Input[4];
+    SCInputRef Input_ShowLabels = sc.Input[0];
+    SCInputRef Input_EnableClock = sc.Input[1];
+    SCInputRef Input_ClockTimezoneLabel = sc.Input[2];
+    SCInputRef Input_ClockTextColor = sc.Input[3];
+    SCInputRef Input_ClockBackgroundColor = sc.Input[4];
+    SCInputRef Input_EnableBarCountdown = sc.Input[5];
 
     //--------------------------------------------------------------------------
-    // Input References - Session Times
+    // Input References - New York Session (Primary US Session)
     //--------------------------------------------------------------------------
-    SCInputRef Input_SydneyStart = sc.Input[5];
-    SCInputRef Input_SydneyEnd = sc.Input[6];
-    SCInputRef Input_TokyoStart = sc.Input[7];
-    SCInputRef Input_TokyoEnd = sc.Input[8];
-    SCInputRef Input_LondonStart = sc.Input[9];
-    SCInputRef Input_LondonEnd = sc.Input[10];
-    SCInputRef Input_NewYorkStart = sc.Input[11];
-    SCInputRef Input_NewYorkEnd = sc.Input[12];
+    SCInputRef Input_EnableNewYorkSession = sc.Input[6];
+    SCInputRef Input_NewYorkStart = sc.Input[7];
+    SCInputRef Input_NewYorkEnd = sc.Input[8];
+    SCInputRef Input_NewYorkColor = sc.Input[9];
 
     //--------------------------------------------------------------------------
-    // Input References - CME Schedule Times
+    // Input References - London Session (European Session)
     //--------------------------------------------------------------------------
-    SCInputRef Input_SettlementHaltStart = sc.Input[13];
-    SCInputRef Input_SettlementHaltEnd = sc.Input[14];
-    SCInputRef Input_PostCloseEnd = sc.Input[15];
-    SCInputRef Input_OvernightPauseEnd = sc.Input[16];
+    SCInputRef Input_EnableLondonSession = sc.Input[10];
+    SCInputRef Input_LondonStart = sc.Input[11];
+    SCInputRef Input_LondonEnd = sc.Input[12];
+    SCInputRef Input_LondonColor = sc.Input[13];
 
     //--------------------------------------------------------------------------
-    // Input References - Colors
+    // Input References - Tokyo Session (Asian Session)
     //--------------------------------------------------------------------------
-    SCInputRef Input_SydneyColor = sc.Input[17];
-    SCInputRef Input_TokyoColor = sc.Input[18];
-    SCInputRef Input_LondonColor = sc.Input[19];
-    SCInputRef Input_NewYorkColor = sc.Input[20];
-    SCInputRef Input_SettlementColor = sc.Input[21];
-    SCInputRef Input_PostCloseColor = sc.Input[22];
-    SCInputRef Input_OvernightColor = sc.Input[23];
+    SCInputRef Input_EnableTokyoSession = sc.Input[14];
+    SCInputRef Input_TokyoStart = sc.Input[15];
+    SCInputRef Input_TokyoEnd = sc.Input[16];
+    SCInputRef Input_TokyoColor = sc.Input[17];
 
     //--------------------------------------------------------------------------
-    // Input References - Display Options
+    // Input References - Sydney Session (Quiet Session)
     //--------------------------------------------------------------------------
-    SCInputRef Input_ShowLabels = sc.Input[26];
-    // Note: Labels are displayed in white for visibility across all ribbon colors
+    SCInputRef Input_EnableSydneySession = sc.Input[18];
+    SCInputRef Input_SydneyStart = sc.Input[19];
+    SCInputRef Input_SydneyEnd = sc.Input[20];
+    SCInputRef Input_SydneyColor = sc.Input[21];
 
     //--------------------------------------------------------------------------
-    // Input References - Clock Settings
+    // Input References - CME Schedule
     //--------------------------------------------------------------------------
-    SCInputRef Input_EnableClock = sc.Input[27];
-    SCInputRef Input_ClockTimezoneLabel = sc.Input[28];
-    SCInputRef Input_ClockTextColor = sc.Input[29];
-    SCInputRef Input_ClockBackgroundColor = sc.Input[30];
-
-    //--------------------------------------------------------------------------
-    // Input References - Bar Countdown Settings
-    //--------------------------------------------------------------------------
-    SCInputRef Input_EnableBarCountdown = sc.Input[31];
+    SCInputRef Input_EnableCMESchedule = sc.Input[22];
+    SCInputRef Input_SettlementHaltStart = sc.Input[23];
+    SCInputRef Input_SettlementHaltEnd = sc.Input[24];
+    SCInputRef Input_PostCloseEnd = sc.Input[25];
+    SCInputRef Input_OvernightPauseEnd = sc.Input[26];
+    SCInputRef Input_SettlementColor = sc.Input[27];
+    SCInputRef Input_PostCloseColor = sc.Input[28];
+    SCInputRef Input_OvernightColor = sc.Input[29];
 
     //--------------------------------------------------------------------------
     // SetDefaults Block
@@ -238,147 +233,142 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
         Subgraph_OvernightBottom.DrawZeros = false;
 
         //----------------------------------------------------------------------
-        // Input Configuration - Session Enable/Disable
-        //----------------------------------------------------------------------
-        Input_EnableSydneySession.Name = "Enable Sydney Session";
-        Input_EnableSydneySession.SetYesNo(true);
-        Input_EnableSydneySession.SetDescription("Show Sydney session band. Quiet session, often start of week (Sunday afternoon MT).");
-
-        Input_EnableTokyoSession.Name = "Enable Tokyo Session";
-        Input_EnableTokyoSession.SetYesNo(true);
-        Input_EnableTokyoSession.SetDescription("Show Tokyo (Asian) session band. Consolidation session, overnight highs/lows often set here.");
-
-        Input_EnableLondonSession.Name = "Enable London Session";
-        Input_EnableLondonSession.SetYesNo(true);
-        Input_EnableLondonSession.SetDescription("Show London (European) session band. Breakout session, early morning trend often begins here.");
-
-        Input_EnableNewYorkSession.Name = "Enable New York Session";
-        Input_EnableNewYorkSession.SetYesNo(true);
-        Input_EnableNewYorkSession.SetDescription("Show New York (North American) session band. Primary US trading session.");
-
-        Input_EnableCMESchedule.Name = "Enable CME Schedule Display";
-        Input_EnableCMESchedule.SetYesNo(true);
-        Input_EnableCMESchedule.SetDescription("Show CME halt periods: Settlement Halt, Post-Close, and Overnight Pause.");
-
-        //----------------------------------------------------------------------
-        // Input Configuration - Session Times (defaults in Mountain Time)
-        //----------------------------------------------------------------------
-        Input_SydneyStart.Name = "Sydney Start Time";
-        Input_SydneyStart.SetTime(HMS_TIME(15, 0, 0));  // 3:00 PM MT
-        Input_SydneyStart.SetDescription("Sydney session start. Default: 3:00 PM MT. Crosses midnight to end time.");
-
-        Input_SydneyEnd.Name = "Sydney End Time";
-        Input_SydneyEnd.SetTime(HMS_TIME(0, 0, 0));  // 12:00 AM MT (midnight)
-        Input_SydneyEnd.SetDescription("Sydney session end. Default: 12:00 AM MT (midnight).");
-
-        Input_TokyoStart.Name = "Tokyo Start Time";
-        Input_TokyoStart.SetTime(HMS_TIME(17, 0, 0));  // 5:00 PM MT
-        Input_TokyoStart.SetDescription("Tokyo session start. Default: 5:00 PM MT. Crosses midnight.");
-
-        Input_TokyoEnd.Name = "Tokyo End Time";
-        Input_TokyoEnd.SetTime(HMS_TIME(2, 0, 0));  // 2:00 AM MT
-        Input_TokyoEnd.SetDescription("Tokyo session end. Default: 2:00 AM MT.");
-
-        Input_LondonStart.Name = "London Start Time";
-        Input_LondonStart.SetTime(HMS_TIME(1, 0, 0));  // 1:00 AM MT
-        Input_LondonStart.SetDescription("London session start. Default: 1:00 AM MT.");
-
-        Input_LondonEnd.Name = "London End Time";
-        Input_LondonEnd.SetTime(HMS_TIME(10, 0, 0));  // 10:00 AM MT
-        Input_LondonEnd.SetDescription("London session end. Default: 10:00 AM MT.");
-
-        Input_NewYorkStart.Name = "New York Start Time";
-        Input_NewYorkStart.SetTime(HMS_TIME(6, 0, 0));  // 6:00 AM MT
-        Input_NewYorkStart.SetDescription("New York session start. Default: 6:00 AM MT.");
-
-        Input_NewYorkEnd.Name = "New York End Time";
-        Input_NewYorkEnd.SetTime(HMS_TIME(15, 0, 0));  // 3:00 PM MT
-        Input_NewYorkEnd.SetDescription("New York session end. Default: 3:00 PM MT.");
-
-        //----------------------------------------------------------------------
-        // Input Configuration - CME Schedule Times
-        //----------------------------------------------------------------------
-        Input_SettlementHaltStart.Name = "Settlement Halt Start";
-        Input_SettlementHaltStart.SetTime(HMS_TIME(14, 15, 0));  // 2:15 PM MT
-        Input_SettlementHaltStart.SetDescription("CME Settlement halt start. Default: 2:15 PM MT (CME: 3:15 PM CT).");
-
-        Input_SettlementHaltEnd.Name = "Settlement Halt End / Post-Close Start";
-        Input_SettlementHaltEnd.SetTime(HMS_TIME(14, 30, 0));  // 2:30 PM MT
-        Input_SettlementHaltEnd.SetDescription("Settlement halt end, Post-Close start. Default: 2:30 PM MT (CME: 3:30 PM CT).");
-
-        Input_PostCloseEnd.Name = "Post-Close End / Overnight Start";
-        Input_PostCloseEnd.SetTime(HMS_TIME(15, 0, 0));  // 3:00 PM MT
-        Input_PostCloseEnd.SetDescription("Post-Close end, Overnight pause start. Default: 3:00 PM MT (CME: 4:00 PM CT).");
-
-        Input_OvernightPauseEnd.Name = "Overnight Pause End";
-        Input_OvernightPauseEnd.SetTime(HMS_TIME(16, 0, 0));  // 4:00 PM MT
-        Input_OvernightPauseEnd.SetDescription("Overnight pause end, market reopens. Default: 4:00 PM MT (CME: 5:00 PM CT).");
-
-        //----------------------------------------------------------------------
-        // Input Configuration - Colors
-        //----------------------------------------------------------------------
-        Input_SydneyColor.Name = "Sydney Session Color";
-        Input_SydneyColor.SetColor(RGB(255, 140, 90));  // Warm Coral/Sunset - represents Australian sunrise
-        Input_SydneyColor.SetDescription("Color for Sydney session band. Default: Warm coral (sunrise/outback).");
-
-        Input_TokyoColor.Name = "Tokyo Session Color";
-        Input_TokyoColor.SetColor(RGB(220, 80, 120));  // Cherry Blossom Pink - represents Japan
-        Input_TokyoColor.SetDescription("Color for Tokyo session band. Default: Cherry blossom pink.");
-
-        Input_LondonColor.Name = "London Session Color";
-        Input_LondonColor.SetColor(RGB(70, 130, 180));  // Steel Blue - represents British finance
-        Input_LondonColor.SetDescription("Color for London session band. Default: Steel blue (British finance).");
-
-        Input_NewYorkColor.Name = "New York Session Color";
-        Input_NewYorkColor.SetColor(RGB(60, 140, 60));  // Wall Street Green - represents US markets
-        Input_NewYorkColor.SetDescription("Color for New York session band. Default: Wall Street green.");
-
-        Input_SettlementColor.Name = "Settlement Halt Color";
-        Input_SettlementColor.SetColor(RGB(255, 180, 0));  // Amber/Warning Yellow - caution
-        Input_SettlementColor.SetDescription("Color for Settlement Halt band. Default: Warning amber.");
-
-        Input_PostCloseColor.Name = "Post-Close Color";
-        Input_PostCloseColor.SetColor(RGB(200, 120, 50));  // Muted Orange/Bronze - winding down
-        Input_PostCloseColor.SetDescription("Color for Post-Close band. Default: Bronze (winding down).");
-
-        Input_OvernightColor.Name = "Overnight Pause Color";
-        Input_OvernightColor.SetColor(RGB(60, 60, 80));  // Dark Slate Blue - night/closed
-        Input_OvernightColor.SetDescription("Color for Overnight Pause band. Default: Dark slate (night).");
-
-        //----------------------------------------------------------------------
-        // Input Configuration - Display Options
+        // Display Settings
         //----------------------------------------------------------------------
         Input_ShowLabels.Name = "Show Session Labels";
         Input_ShowLabels.SetYesNo(true);
         Input_ShowLabels.SetDescription("Display text labels on the left side of each session band for easy identification.");
 
-        // Note: Labels are white for visibility across all ribbon colors
-
-        //----------------------------------------------------------------------
-        // Input Configuration - Clock Settings
-        //----------------------------------------------------------------------
         Input_EnableClock.Name = "Enable Clock Display";
         Input_EnableClock.SetYesNo(true);
         Input_EnableClock.SetDescription("Show a real-time clock in the header.");
 
-        Input_ClockTimezoneLabel.Name = "Clock Timezone Label";
+        Input_ClockTimezoneLabel.Name = "  Clock Timezone Label";
         Input_ClockTimezoneLabel.SetString("MST");
         Input_ClockTimezoneLabel.SetDescription("Timezone abbreviation to display (e.g., MST, EST, CST, PST, UTC).");
 
-        Input_ClockTextColor.Name = "Clock Text Color";
+        Input_ClockTextColor.Name = "  Clock Text Color";
         Input_ClockTextColor.SetColor(RGB(0, 0, 0));  // Black
         Input_ClockTextColor.SetDescription("Color for clock text.");
 
-        Input_ClockBackgroundColor.Name = "Clock Background Color";
+        Input_ClockBackgroundColor.Name = "  Clock Background Color";
         Input_ClockBackgroundColor.SetColor(RGB(255, 255, 255));  // White
         Input_ClockBackgroundColor.SetDescription("Background color for clock display.");
 
-        //----------------------------------------------------------------------
-        // Input Configuration - Bar Countdown Settings
-        //----------------------------------------------------------------------
         Input_EnableBarCountdown.Name = "Enable Bar Countdown";
         Input_EnableBarCountdown.SetYesNo(true);
         Input_EnableBarCountdown.SetDescription("Show countdown to bar close at the end of the header.");
+
+        //----------------------------------------------------------------------
+        // New York Session (Primary US Session)
+        //----------------------------------------------------------------------
+        Input_EnableNewYorkSession.Name = "== New York Session ==";
+        Input_EnableNewYorkSession.SetYesNo(true);
+        Input_EnableNewYorkSession.SetDescription("Show New York (North American) session band. Primary US trading session.");
+
+        Input_NewYorkStart.Name = "  New York Start";
+        Input_NewYorkStart.SetTime(HMS_TIME(6, 0, 0));  // 6:00 AM MT
+        Input_NewYorkStart.SetDescription("New York session start. Default: 6:00 AM MT.");
+
+        Input_NewYorkEnd.Name = "  New York End";
+        Input_NewYorkEnd.SetTime(HMS_TIME(15, 0, 0));  // 3:00 PM MT
+        Input_NewYorkEnd.SetDescription("New York session end. Default: 3:00 PM MT.");
+
+        Input_NewYorkColor.Name = "  New York Color";
+        Input_NewYorkColor.SetColor(RGB(60, 140, 60));  // Wall Street Green
+        Input_NewYorkColor.SetDescription("Color for New York session band. Default: Wall Street green.");
+
+        //----------------------------------------------------------------------
+        // London Session (European Session)
+        //----------------------------------------------------------------------
+        Input_EnableLondonSession.Name = "== London Session ==";
+        Input_EnableLondonSession.SetYesNo(true);
+        Input_EnableLondonSession.SetDescription("Show London (European) session band. Breakout session, early morning trend often begins here.");
+
+        Input_LondonStart.Name = "  London Start";
+        Input_LondonStart.SetTime(HMS_TIME(1, 0, 0));  // 1:00 AM MT
+        Input_LondonStart.SetDescription("London session start. Default: 1:00 AM MT.");
+
+        Input_LondonEnd.Name = "  London End";
+        Input_LondonEnd.SetTime(HMS_TIME(10, 0, 0));  // 10:00 AM MT
+        Input_LondonEnd.SetDescription("London session end. Default: 10:00 AM MT.");
+
+        Input_LondonColor.Name = "  London Color";
+        Input_LondonColor.SetColor(RGB(70, 130, 180));  // Steel Blue
+        Input_LondonColor.SetDescription("Color for London session band. Default: Steel blue (British finance).");
+
+        //----------------------------------------------------------------------
+        // Tokyo Session (Asian Session)
+        //----------------------------------------------------------------------
+        Input_EnableTokyoSession.Name = "== Tokyo Session ==";
+        Input_EnableTokyoSession.SetYesNo(true);
+        Input_EnableTokyoSession.SetDescription("Show Tokyo (Asian) session band. Consolidation session, overnight highs/lows often set here.");
+
+        Input_TokyoStart.Name = "  Tokyo Start";
+        Input_TokyoStart.SetTime(HMS_TIME(17, 0, 0));  // 5:00 PM MT
+        Input_TokyoStart.SetDescription("Tokyo session start. Default: 5:00 PM MT. Crosses midnight.");
+
+        Input_TokyoEnd.Name = "  Tokyo End";
+        Input_TokyoEnd.SetTime(HMS_TIME(2, 0, 0));  // 2:00 AM MT
+        Input_TokyoEnd.SetDescription("Tokyo session end. Default: 2:00 AM MT.");
+
+        Input_TokyoColor.Name = "  Tokyo Color";
+        Input_TokyoColor.SetColor(RGB(220, 80, 120));  // Cherry Blossom Pink
+        Input_TokyoColor.SetDescription("Color for Tokyo session band. Default: Cherry blossom pink.");
+
+        //----------------------------------------------------------------------
+        // Sydney Session (Quiet Session)
+        //----------------------------------------------------------------------
+        Input_EnableSydneySession.Name = "== Sydney Session ==";
+        Input_EnableSydneySession.SetYesNo(true);
+        Input_EnableSydneySession.SetDescription("Show Sydney session band. Quiet session, often start of week (Sunday afternoon MT).");
+
+        Input_SydneyStart.Name = "  Sydney Start";
+        Input_SydneyStart.SetTime(HMS_TIME(15, 0, 0));  // 3:00 PM MT
+        Input_SydneyStart.SetDescription("Sydney session start. Default: 3:00 PM MT. Crosses midnight to end time.");
+
+        Input_SydneyEnd.Name = "  Sydney End";
+        Input_SydneyEnd.SetTime(HMS_TIME(0, 0, 0));  // 12:00 AM MT (midnight)
+        Input_SydneyEnd.SetDescription("Sydney session end. Default: 12:00 AM MT (midnight).");
+
+        Input_SydneyColor.Name = "  Sydney Color";
+        Input_SydneyColor.SetColor(RGB(255, 140, 90));  // Warm Coral/Sunset
+        Input_SydneyColor.SetDescription("Color for Sydney session band. Default: Warm coral (sunrise/outback).");
+
+        //----------------------------------------------------------------------
+        // CME Schedule
+        //----------------------------------------------------------------------
+        Input_EnableCMESchedule.Name = "== CME Schedule ==";
+        Input_EnableCMESchedule.SetYesNo(true);
+        Input_EnableCMESchedule.SetDescription("Show CME halt periods: Settlement Halt, Post-Close, and Overnight Pause.");
+
+        Input_SettlementHaltStart.Name = "  Settlement Halt Start";
+        Input_SettlementHaltStart.SetTime(HMS_TIME(14, 15, 0));  // 2:15 PM MT
+        Input_SettlementHaltStart.SetDescription("CME Settlement halt start. Default: 2:15 PM MT (CME: 3:15 PM CT).");
+
+        Input_SettlementHaltEnd.Name = "  Settlement Halt End / Post-Close Start";
+        Input_SettlementHaltEnd.SetTime(HMS_TIME(14, 30, 0));  // 2:30 PM MT
+        Input_SettlementHaltEnd.SetDescription("Settlement halt end, Post-Close start. Default: 2:30 PM MT (CME: 3:30 PM CT).");
+
+        Input_PostCloseEnd.Name = "  Post-Close End / Overnight Start";
+        Input_PostCloseEnd.SetTime(HMS_TIME(15, 0, 0));  // 3:00 PM MT
+        Input_PostCloseEnd.SetDescription("Post-Close end, Overnight pause start. Default: 3:00 PM MT (CME: 4:00 PM CT).");
+
+        Input_OvernightPauseEnd.Name = "  Overnight Pause End";
+        Input_OvernightPauseEnd.SetTime(HMS_TIME(16, 0, 0));  // 4:00 PM MT
+        Input_OvernightPauseEnd.SetDescription("Overnight pause end, market reopens. Default: 4:00 PM MT (CME: 5:00 PM CT).");
+
+        Input_SettlementColor.Name = "  Settlement Halt Color";
+        Input_SettlementColor.SetColor(RGB(255, 180, 0));  // Amber/Warning Yellow
+        Input_SettlementColor.SetDescription("Color for Settlement Halt band. Default: Warning amber.");
+
+        Input_PostCloseColor.Name = "  Post-Close Color";
+        Input_PostCloseColor.SetColor(RGB(200, 120, 50));  // Muted Orange/Bronze
+        Input_PostCloseColor.SetDescription("Color for Post-Close band. Default: Bronze (winding down).");
+
+        Input_OvernightColor.Name = "  Overnight Pause Color";
+        Input_OvernightColor.SetColor(RGB(60, 60, 80));  // Dark Slate Blue
+        Input_OvernightColor.SetDescription("Color for Overnight Pause band. Default: Dark slate (night).");
 
         return;
     }
