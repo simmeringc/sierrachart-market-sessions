@@ -450,8 +450,14 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
     //--------------------------------------------------------------------------
     if (sc.Index == sc.ArraySize - 1)
     {
-        // Use system time for real-time timer updates
-        int CurrentTime = sc.CurrentSystemDateTime.GetTimeInSeconds();
+        // Use replay time when in replay mode, otherwise use system time
+        SCDateTime CurrentDateTime;
+        if (sc.IsReplayRunning())
+            CurrentDateTime = sc.CurrentDateTimeForReplay;
+        else
+            CurrentDateTime = sc.CurrentSystemDateTime;
+
+        int CurrentTime = CurrentDateTime.GetTimeInSeconds();
 
         // Helper to calculate time remaining until session end
         auto GetSecondsUntilEnd = [](int CurrentTime, int SessionEnd) -> int
@@ -503,13 +509,19 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
         // Start building the header string with study name
         SCString HeaderText = "Market Schedule";
 
+        // Add replay indicator if in replay mode
+        if (sc.IsReplayRunning())
+        {
+            HeaderText += " [REPLAY]";
+        }
+
         //----------------------------------------------------------------------
         // Clock Section - Military time first, 12-hour with AM/PM in parens
         //----------------------------------------------------------------------
         if (Input_EnableClock.GetYesNo())
         {
-            SCDateTime CurrentSystemTime = sc.CurrentSystemDateTime;
-            int TimeInSeconds = CurrentSystemTime.GetTimeInSeconds();
+            // Use replay-aware time (CurrentDateTime already set above)
+            int TimeInSeconds = CurrentDateTime.GetTimeInSeconds();
             int Hours = TimeInSeconds / 3600;
             int Minutes = (TimeInSeconds % 3600) / 60;
             int Seconds = TimeInSeconds % 60;
@@ -758,10 +770,10 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
             // Only show countdown for time-based charts
             if (SecondsPerBar > 0)
             {
-                SCDateTime CurrentSystemTime = sc.CurrentSystemDateTime;
+                // Use replay-aware time (CurrentDateTime already set above)
                 SCDateTime BarStartTime = sc.BaseDateTimeIn[sc.ArraySize - 1];
 
-                double ElapsedDays = CurrentSystemTime.GetAsDouble() - BarStartTime.GetAsDouble();
+                double ElapsedDays = CurrentDateTime.GetAsDouble() - BarStartTime.GetAsDouble();
                 int ElapsedSeconds = static_cast<int>(ElapsedDays * 86400.0);
 
                 int RemainingSeconds = SecondsPerBar - ElapsedSeconds;
@@ -988,8 +1000,14 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
 
         SCDateTime LabelDateTime = sc.BaseDateTimeIn[FirstVisibleBar];
 
-        // Get current time for calculating remaining/until times (use system time for real-time updates)
-        int CurrentTime = sc.CurrentSystemDateTime.GetTimeInSeconds();
+        // Get current time for calculating remaining/until times
+        // Use replay time when in replay mode, otherwise use system time
+        SCDateTime LabelCurrentDateTime;
+        if (sc.IsReplayRunning())
+            LabelCurrentDateTime = sc.CurrentDateTimeForReplay;
+        else
+            LabelCurrentDateTime = sc.CurrentSystemDateTime;
+        int CurrentTime = LabelCurrentDateTime.GetTimeInSeconds();
 
         // Unique line numbers for label drawing tools
         const int LABEL_BASE = 49000;
