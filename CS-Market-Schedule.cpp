@@ -8,16 +8,16 @@
 // London, New York), historical sessions extending back through all available chart
 // bars, and projects sessions 24 hours into the future.
 //
-// Trading Sessions (defaults in Mountain Time):
-// - Sydney Session: 3:00 PM - 12:00 AM MT (crosses midnight)
-// - Tokyo Session: 5:00 PM - 2:00 AM MT (crosses midnight)
-// - London Session: 1:00 AM - 10:00 AM MT
-// - New York Session: 6:00 AM - 3:00 PM MT
+// Trading Sessions (defaults in US Eastern Time):
+// - Sydney Session: 5:00 PM - 2:00 AM ET (crosses midnight)
+// - Tokyo Session: 7:00 PM - 4:00 AM ET (crosses midnight)
+// - London Session: 3:00 AM - 12:00 PM ET
+// - New York Session: 8:00 AM - 5:00 PM ET
 //
 // CME Schedule Events:
-// - Settlement Halt: 2:15 PM - 2:30 PM MT (CME: 3:15-3:30 PM CT)
-// - Post-Close: 2:30 PM - 3:00 PM MT (CME: 3:30-4:00 PM CT)
-// - Overnight Pause: 3:00 PM - 4:00 PM MT (CME: 4:00-5:00 PM CT)
+// - Settlement: 4:15 PM - 4:30 PM ET (CME: 3:15-3:30 PM CT)
+// - Post-Close: 4:30 PM - 5:00 PM ET (CME: 3:30-4:00 PM CT)
+// - Overnight Pause: 5:00 PM - 6:00 PM ET (CME: 4:00-5:00 PM CT)
 //
 // The indicator presents this information as colored horizontal bands, with each
 // session type having a distinct color for easy visual identification.
@@ -50,7 +50,7 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
     SCSubgraphRef Subgraph_NewYorkTop = sc.Subgraph[6];
     SCSubgraphRef Subgraph_NewYorkBottom = sc.Subgraph[7];
 
-    // Settlement Halt (Y-level 6-7)
+    // Settlement (Y-level 8-9)
     SCSubgraphRef Subgraph_SettlementTop = sc.Subgraph[8];
     SCSubgraphRef Subgraph_SettlementBottom = sc.Subgraph[9];
 
@@ -58,7 +58,7 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
     SCSubgraphRef Subgraph_PostCloseTop = sc.Subgraph[10];
     SCSubgraphRef Subgraph_PostCloseBottom = sc.Subgraph[11];
 
-    // Overnight Pause (Y-level 8-9)
+    // Overnight Pause (Y-level 6-7)
     SCSubgraphRef Subgraph_OvernightTop = sc.Subgraph[12];
     SCSubgraphRef Subgraph_OvernightBottom = sc.Subgraph[13];
 
@@ -125,9 +125,9 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
         sc.StudyDescription =
             "Displays trading sessions and market schedule information in a dedicated chart region. "
             "Shows Sydney, Tokyo, London, and New York trading sessions as colored horizontal bands, "
-            "plus CME schedule events (Settlement Halt, Post-Close, Overnight Pause). "
-            "All times default to Mountain Time (MT) to match CME futures trading. "
-            "Adjust times as needed for your local timezone or chart settings. "
+            "plus CME schedule events (Settlement, Post-Close, Overnight Pause). "
+            "All times default to US Eastern Time (ET). "
+            "Set them to match the time zone of your chart. "
             "Sessions that cross midnight (Sydney, Tokyo) are handled automatically. "
             "Enable/disable individual sessions and CME schedule display via inputs.";
 
@@ -194,14 +194,14 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
         Subgraph_NewYorkBottom.DrawZeros = false;
 
         //----------------------------------------------------------------------
-        // Subgraph Configuration - Settlement Halt
+        // Subgraph Configuration - Settlement
         //----------------------------------------------------------------------
-        Subgraph_SettlementTop.Name = "Settlement Halt Top";
+        Subgraph_SettlementTop.Name = "Settlement Top";
         Subgraph_SettlementTop.DrawStyle = DRAWSTYLE_FILL_RECTANGLE_TOP;
         Subgraph_SettlementTop.PrimaryColor = RGB(255, 180, 0);  // Warning Amber
         Subgraph_SettlementTop.DrawZeros = false;
 
-        Subgraph_SettlementBottom.Name = "Settlement Halt Bottom";
+        Subgraph_SettlementBottom.Name = "Settlement Bottom";
         Subgraph_SettlementBottom.DrawStyle = DRAWSTYLE_FILL_RECTANGLE_BOTTOM;
         Subgraph_SettlementBottom.PrimaryColor = RGB(255, 180, 0);
         Subgraph_SettlementBottom.DrawZeros = false;
@@ -244,8 +244,8 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
         Input_EnableClock.SetDescription("Show a real-time clock in the header.");
 
         Input_ClockTimezoneLabel.Name = "  Clock Timezone Label";
-        Input_ClockTimezoneLabel.SetString("MST");
-        Input_ClockTimezoneLabel.SetDescription("Timezone abbreviation to display (e.g., MST, EST, CST, PST, UTC).");
+        Input_ClockTimezoneLabel.SetString("ET");
+        Input_ClockTimezoneLabel.SetDescription("Timezone abbreviation to display (e.g., ET, CT, MT, PT, UTC).");
 
         Input_ClockTextColor.Name = "  Clock Text Color";
         Input_ClockTextColor.SetColor(RGB(0, 0, 0));  // Black
@@ -267,12 +267,12 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
         Input_EnableNewYorkSession.SetDescription("Show New York (North American) session band. Primary US trading session.");
 
         Input_NewYorkStart.Name = "  New York Start";
-        Input_NewYorkStart.SetTime(HMS_TIME(6, 0, 0));  // 6:00 AM MT
-        Input_NewYorkStart.SetDescription("New York session start. Default: 6:00 AM MT.");
+        Input_NewYorkStart.SetTime(HMS_TIME(8, 0, 0));  // 8:00 AM ET
+        Input_NewYorkStart.SetDescription("New York session start. Default: 8:00 AM ET.");
 
         Input_NewYorkEnd.Name = "  New York End";
-        Input_NewYorkEnd.SetTime(HMS_TIME(15, 0, 0));  // 3:00 PM MT
-        Input_NewYorkEnd.SetDescription("New York session end. Default: 3:00 PM MT.");
+        Input_NewYorkEnd.SetTime(HMS_TIME(17, 0, 0));  // 5:00 PM ET
+        Input_NewYorkEnd.SetDescription("New York session end. Default: 5:00 PM ET.");
 
         Input_NewYorkColor.Name = "  New York Color";
         Input_NewYorkColor.SetColor(RGB(60, 140, 60));  // Wall Street Green
@@ -286,12 +286,12 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
         Input_EnableLondonSession.SetDescription("Show London (European) session band. Breakout session, early morning trend often begins here.");
 
         Input_LondonStart.Name = "  London Start";
-        Input_LondonStart.SetTime(HMS_TIME(1, 0, 0));  // 1:00 AM MT
-        Input_LondonStart.SetDescription("London session start. Default: 1:00 AM MT.");
+        Input_LondonStart.SetTime(HMS_TIME(3, 0, 0));  // 3:00 AM ET
+        Input_LondonStart.SetDescription("London session start. Default: 3:00 AM ET.");
 
         Input_LondonEnd.Name = "  London End";
-        Input_LondonEnd.SetTime(HMS_TIME(10, 0, 0));  // 10:00 AM MT
-        Input_LondonEnd.SetDescription("London session end. Default: 10:00 AM MT.");
+        Input_LondonEnd.SetTime(HMS_TIME(12, 0, 0));  // 12:00 PM ET
+        Input_LondonEnd.SetDescription("London session end. Default: 12:00 PM ET.");
 
         Input_LondonColor.Name = "  London Color";
         Input_LondonColor.SetColor(RGB(70, 130, 180));  // Steel Blue
@@ -305,12 +305,12 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
         Input_EnableTokyoSession.SetDescription("Show Tokyo (Asian) session band. Consolidation session, overnight highs/lows often set here.");
 
         Input_TokyoStart.Name = "  Tokyo Start";
-        Input_TokyoStart.SetTime(HMS_TIME(17, 0, 0));  // 5:00 PM MT
-        Input_TokyoStart.SetDescription("Tokyo session start. Default: 5:00 PM MT. Crosses midnight.");
+        Input_TokyoStart.SetTime(HMS_TIME(19, 0, 0));  // 7:00 PM ET
+        Input_TokyoStart.SetDescription("Tokyo session start. Default: 7:00 PM ET. Crosses midnight.");
 
         Input_TokyoEnd.Name = "  Tokyo End";
-        Input_TokyoEnd.SetTime(HMS_TIME(2, 0, 0));  // 2:00 AM MT
-        Input_TokyoEnd.SetDescription("Tokyo session end. Default: 2:00 AM MT.");
+        Input_TokyoEnd.SetTime(HMS_TIME(4, 0, 0));  // 4:00 AM ET
+        Input_TokyoEnd.SetDescription("Tokyo session end. Default: 4:00 AM ET.");
 
         Input_TokyoColor.Name = "  Tokyo Color";
         Input_TokyoColor.SetColor(RGB(220, 80, 120));  // Cherry Blossom Pink
@@ -321,15 +321,15 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
         //----------------------------------------------------------------------
         Input_EnableSydneySession.Name = "== Sydney Session ==";
         Input_EnableSydneySession.SetYesNo(true);
-        Input_EnableSydneySession.SetDescription("Show Sydney session band. Quiet session, often start of week (Sunday afternoon MT).");
+        Input_EnableSydneySession.SetDescription("Show Sydney session band. Quiet session, often start of week (Sunday evening ET).");
 
         Input_SydneyStart.Name = "  Sydney Start";
-        Input_SydneyStart.SetTime(HMS_TIME(15, 0, 0));  // 3:00 PM MT
-        Input_SydneyStart.SetDescription("Sydney session start. Default: 3:00 PM MT. Crosses midnight to end time.");
+        Input_SydneyStart.SetTime(HMS_TIME(17, 0, 0));  // 5:00 PM ET
+        Input_SydneyStart.SetDescription("Sydney session start. Default: 5:00 PM ET. Crosses midnight to end time.");
 
         Input_SydneyEnd.Name = "  Sydney End";
-        Input_SydneyEnd.SetTime(HMS_TIME(0, 0, 0));  // 12:00 AM MT (midnight)
-        Input_SydneyEnd.SetDescription("Sydney session end. Default: 12:00 AM MT (midnight).");
+        Input_SydneyEnd.SetTime(HMS_TIME(2, 0, 0));  // 2:00 AM ET
+        Input_SydneyEnd.SetDescription("Sydney session end. Default: 2:00 AM ET.");
 
         Input_SydneyColor.Name = "  Sydney Color";
         Input_SydneyColor.SetColor(RGB(255, 140, 90));  // Warm Coral/Sunset
@@ -340,27 +340,27 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
         //----------------------------------------------------------------------
         Input_EnableCMESchedule.Name = "== CME Schedule ==";
         Input_EnableCMESchedule.SetYesNo(true);
-        Input_EnableCMESchedule.SetDescription("Show CME halt periods: Settlement Halt, Post-Close, and Overnight Pause.");
+        Input_EnableCMESchedule.SetDescription("Show CME end-of-day windows: Settlement, Post-Close, and Overnight Pause.");
 
-        Input_SettlementHaltStart.Name = "  Settlement Halt Start";
-        Input_SettlementHaltStart.SetTime(HMS_TIME(14, 15, 0));  // 2:15 PM MT
-        Input_SettlementHaltStart.SetDescription("CME Settlement halt start. Default: 2:15 PM MT (CME: 3:15 PM CT).");
+        Input_SettlementHaltStart.Name = "  Settlement Start";
+        Input_SettlementHaltStart.SetTime(HMS_TIME(16, 15, 0));  // 4:15 PM ET
+        Input_SettlementHaltStart.SetDescription("CME settlement start. Default: 4:15 PM ET (CME: 3:15 PM CT).");
 
-        Input_SettlementHaltEnd.Name = "  Settlement Halt End / Post-Close Start";
-        Input_SettlementHaltEnd.SetTime(HMS_TIME(14, 30, 0));  // 2:30 PM MT
-        Input_SettlementHaltEnd.SetDescription("Settlement halt end, Post-Close start. Default: 2:30 PM MT (CME: 3:30 PM CT).");
+        Input_SettlementHaltEnd.Name = "  Settlement End / Post-Close Start";
+        Input_SettlementHaltEnd.SetTime(HMS_TIME(16, 30, 0));  // 4:30 PM ET
+        Input_SettlementHaltEnd.SetDescription("Settlement end, Post-Close start. Default: 4:30 PM ET (CME: 3:30 PM CT).");
 
         Input_PostCloseEnd.Name = "  Post-Close End / Overnight Start";
-        Input_PostCloseEnd.SetTime(HMS_TIME(15, 0, 0));  // 3:00 PM MT
-        Input_PostCloseEnd.SetDescription("Post-Close end, Overnight pause start. Default: 3:00 PM MT (CME: 4:00 PM CT).");
+        Input_PostCloseEnd.SetTime(HMS_TIME(17, 0, 0));  // 5:00 PM ET
+        Input_PostCloseEnd.SetDescription("Post-Close end, Overnight pause start. Default: 5:00 PM ET (CME: 4:00 PM CT).");
 
         Input_OvernightPauseEnd.Name = "  Overnight Pause End";
-        Input_OvernightPauseEnd.SetTime(HMS_TIME(16, 0, 0));  // 4:00 PM MT
-        Input_OvernightPauseEnd.SetDescription("Overnight pause end, market reopens. Default: 4:00 PM MT (CME: 5:00 PM CT).");
+        Input_OvernightPauseEnd.SetTime(HMS_TIME(18, 0, 0));  // 6:00 PM ET
+        Input_OvernightPauseEnd.SetDescription("Overnight pause end, market reopens. Default: 6:00 PM ET (CME: 5:00 PM CT).");
 
-        Input_SettlementColor.Name = "  Settlement Halt Color";
+        Input_SettlementColor.Name = "  Settlement Color";
         Input_SettlementColor.SetColor(RGB(255, 180, 0));  // Amber/Warning Yellow
-        Input_SettlementColor.SetDescription("Color for Settlement Halt band. Default: Warning amber.");
+        Input_SettlementColor.SetDescription("Color for Settlement band. Default: Warning amber.");
 
         Input_PostCloseColor.Name = "  Post-Close Color";
         Input_PostCloseColor.SetColor(RGB(200, 120, 50));  // Muted Orange/Bronze
@@ -919,7 +919,7 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
             return false;
         };
 
-        // Settlement Halt (SettlementHaltStart to SettlementHaltEnd)
+        // Settlement (SettlementHaltStart to SettlementHaltEnd)
         // Show on bars during the period OR on the last bar before the period
         if (IsWithinSession(BarTime, SettlementHaltStart, SettlementHaltEnd) ||
             IsLastBarBefore(SettlementHaltStart))
@@ -963,7 +963,7 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
     }
     else
     {
-        // CME Schedule disabled - hide all halt bands
+        // CME Schedule disabled - hide all CME bands
         Subgraph_SettlementTop[sc.Index] = SETTLEMENT_BOTTOM;
         Subgraph_SettlementBottom[sc.Index] = SETTLEMENT_BOTTOM;
         Subgraph_PostCloseTop[sc.Index] = POSTCLOSE_BOTTOM;
