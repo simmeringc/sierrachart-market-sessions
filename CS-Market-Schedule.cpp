@@ -1129,6 +1129,59 @@ namespace MarketSchedule
     }
 
     //--------------------------------------------------------------------------
+    // Layout: rows from the top are stocks, forex and CME, one lane per market
+    //--------------------------------------------------------------------------
+    struct Layout
+    {
+        bool LaneVisible[LANE_COUNT] = {};
+        float LaneBottom[LANE_COUNT] = {};
+        float LaneTop[LANE_COUNT] = {};
+        bool RowVisible[ROW_COUNT] = {};
+        float RowBottom[ROW_COUNT] = {};
+        float RowTop[ROW_COUNT] = {};
+        float ScaleTop = 1.0f;
+    };
+
+    inline Layout BuildLayout(const bool RowEnabled[ROW_COUNT], const Settings& Config)
+    {
+        const float LANE_HEIGHT = 1.0f;
+        const float LANE_GAP = 0.18f;
+        const float ROW_GAP = 0.7f;
+
+        Layout Result;
+        float Y = 0.3f;
+
+        for (int RowIndex = ROW_COUNT - 1; RowIndex >= 0; --RowIndex)
+        {
+            bool Any = false;
+            for (int LaneIndex = LANE_COUNT - 1; LaneIndex >= 0; --LaneIndex)
+            {
+                if (RowOfLane(LaneIndex) != RowIndex || !RowEnabled[RowIndex] || !Config.LaneEnabled[LaneIndex])
+                    continue;
+
+                if (!Any)
+                    Result.RowBottom[RowIndex] = Y;
+
+                Any = true;
+                Result.LaneVisible[LaneIndex] = true;
+                Result.LaneBottom[LaneIndex] = Y;
+                Result.LaneTop[LaneIndex] = Y + LANE_HEIGHT;
+                Result.RowTop[RowIndex] = Y + LANE_HEIGHT;
+                Y += LANE_HEIGHT + LANE_GAP;
+            }
+
+            if (Any)
+            {
+                Result.RowVisible[RowIndex] = true;
+                Y += ROW_GAP - LANE_GAP;
+            }
+        }
+
+        Result.ScaleTop = Y > 1.0f ? Y - ROW_GAP + 0.5f : 1.0f;
+        return Result;
+    }
+
+    //--------------------------------------------------------------------------
     // Text
     //--------------------------------------------------------------------------
     // "2d 4:05:09", "4:05:09" or "5:09"
@@ -1148,6 +1201,153 @@ namespace MarketSchedule
             snprintf(Buffer, BufferSize, "%d:%02d:%02d", Hours, Minutes, Seconds);
         else
             snprintf(Buffer, BufferSize, "%d:%02d", Minutes, Seconds);
+    }
+
+    // Appends to a text buffer, cutting off what does not fit
+    class TextBuilder
+    {
+    public:
+        TextBuilder(char* Buffer, int Size) : m_Buffer(Buffer), m_Size(Size)
+        {
+            if (m_Size > 0)
+                m_Buffer[0] = '\0';
+        }
+
+        TextBuilder& Add(const char* Text)
+        {
+            const int Used = static_cast<int>(strlen(m_Buffer));
+            if (Used < m_Size - 1)
+                snprintf(m_Buffer + Used, m_Size - Used, "%s", Text);
+            return *this;
+        }
+
+        TextBuilder& AddDuration(int Seconds)
+        {
+            char Duration[32];
+            FormatDuration(Seconds, Duration, sizeof(Duration));
+            return Add(Duration);
+        }
+
+        bool Empty() const
+        {
+            return m_Buffer[0] == '\0';
+        }
+
+    private:
+        char* m_Buffer;
+        int m_Size;
+    };
+
+    // Words written inside the bands
+    inline const char* BandWord(Band Value)
+    {
+        switch (Value)
+        {
+        case BAND_PRE_MARKET: return "PRE";
+        case BAND_POST_MARKET: return "POST";
+        case BAND_LUNCH: return "LUNCH";
+        case BAND_BREAK: return "BREAK";
+        case BAND_WEEKEND: return "WEEKEND";
+        default: return "";
+        }
+    }
+
+    // "LDN  1:17:53 left", "TKY  opens in 8:17:53", "NY  Thanksgiving, opens in 1d 2:10:00"
+    inline void LaneStatusText(int LaneIndex, const LaneOutlook& Lane, const Clocks& Now, char* Buffer, int Size)
+    {
+        TextBuilder Text(Buffer, Size);
+        Text.Add(LaneShortName(LaneIndex)).Add("  ");
+
+        if (Lane.Now == BAND_OPEN)
+        {
+            if (Lane.ChangeIn >= 0)
+                Text.AddDuration(Lane.ChangeIn).Add(" left");
+            else
+                Text.Add("open");
+            return;
+        }
+
+        switch (Lane.Now)
+        {
+        case BAND_PRE_MARKET: Text.Add("pre-market, "); break;
+        case BAND_POST_MARKET: Text.Add("post-market, "); break;
+        case BAND_LUNCH: Text.Add("lunch, "); break;
+        case BAND_BREAK: Text.Add("break, "); break;
+        case BAND_WEEKEND: Text.Add("weekend, "); break;
+        case BAND_HOLIDAY: Text.Add(HolidayName(LaneIndex, Now)).Add(", "); break;
+        default: break;
+        }
+
+        if (Lane.OpenIn >= 0)
+            Text.Add("opens in ").AddDuration(Lane.OpenIn);
+        else
+            Text.Add("closed");
+    }
+
+    // " | Open: LDN 1:17:53, NY 5:17:53 | Next: TKY in 8:17:53 | FX: LDN+NY | CME: open, break in 6:17:53"
+    inline void MarketsStatusText(const Outlook& Ahead, const Settings& Config, char* Buffer, int Size)
+    {
+        TextBuilder Text(Buffer, Size);
+
+        bool AnyStocks = false;
+        for (int LaneIndex = LANE_SYDNEY; LaneIndex <= LANE_NEW_YORK; ++LaneIndex)
+            AnyStocks = AnyStocks || Config.LaneEnabled[LaneIndex];
+
+        if (AnyStocks)
+        {
+            char Open[160];
+            TextBuilder OpenText(Open, sizeof(Open));
+            int NextLane = -1;
+            for (int LaneIndex = LANE_SYDNEY; LaneIndex <= LANE_NEW_YORK; ++LaneIndex)
+            {
+                const LaneOutlook& Lane = Ahead.Lanes[LaneIndex];
+                if (!Config.LaneEnabled[LaneIndex])
+                    continue;
+
+                if (Lane.Now == BAND_OPEN)
+                {
+                    OpenText.Add(OpenText.Empty() ? "" : ", ").Add(LaneShortName(LaneIndex));
+                    if (Lane.ChangeIn >= 0)
+                        OpenText.Add(" ").AddDuration(Lane.ChangeIn);
+                }
+                else if (Lane.OpenIn > 0 && (NextLane < 0 || Lane.OpenIn < Ahead.Lanes[NextLane].OpenIn))
+                    NextLane = LaneIndex;
+            }
+
+            Text.Add(" | Open: ").Add(OpenText.Empty() ? "none" : Open);
+            if (NextLane >= 0)
+                Text.Add(" | Next: ").Add(LaneShortName(NextLane)).Add(" in ").AddDuration(Ahead.Lanes[NextLane].OpenIn);
+        }
+
+        bool AnyForex = false;
+        char Desks[64];
+        TextBuilder DeskText(Desks, sizeof(Desks));
+        for (int LaneIndex = LANE_FX_SYDNEY; LaneIndex <= LANE_FX_NEW_YORK; ++LaneIndex)
+        {
+            AnyForex = AnyForex || Config.LaneEnabled[LaneIndex];
+            if (Config.LaneEnabled[LaneIndex] && Ahead.Lanes[LaneIndex].Now == BAND_OPEN)
+                DeskText.Add(DeskText.Empty() ? "" : "+").Add(LaneShortName(LaneIndex));
+        }
+        if (AnyForex)
+            Text.Add(" | FX: ").Add(DeskText.Empty() ? "closed" : Desks);
+
+        if (Config.LaneEnabled[LANE_CME])
+        {
+            const LaneOutlook& Cme = Ahead.Lanes[LANE_CME];
+            Text.Add(" | CME: ");
+            if (Cme.Now == BAND_OPEN)
+            {
+                Text.Add("open");
+                if (Cme.ChangeIn >= 0)
+                    Text.Add(Cme.Next == BAND_BREAK ? ", break in " : ", closes in ").AddDuration(Cme.ChangeIn);
+            }
+            else
+            {
+                Text.Add(Cme.Now == BAND_BREAK ? "break" : "closed");
+                if (Cme.OpenIn > 0)
+                    Text.Add(", opens in ").AddDuration(Cme.OpenIn);
+            }
+        }
     }
 }
 
@@ -1399,59 +1599,6 @@ namespace
     }
 
     //--------------------------------------------------------------------------
-    // Layout: rows from the top are stocks, forex and CME, one lane per market
-    //--------------------------------------------------------------------------
-    struct Layout
-    {
-        bool LaneVisible[LANE_COUNT] = {};
-        float LaneBottom[LANE_COUNT] = {};
-        float LaneTop[LANE_COUNT] = {};
-        bool RowVisible[ROW_COUNT] = {};
-        float RowBottom[ROW_COUNT] = {};
-        float RowTop[ROW_COUNT] = {};
-        float ScaleTop = 1.0f;
-    };
-
-    Layout BuildLayout(const bool RowEnabled[ROW_COUNT], const Settings& Config)
-    {
-        const float LANE_HEIGHT = 1.0f;
-        const float LANE_GAP = 0.18f;
-        const float ROW_GAP = 0.7f;
-
-        Layout Result;
-        float Y = 0.3f;
-
-        for (int RowIndex = ROW_COUNT - 1; RowIndex >= 0; --RowIndex)
-        {
-            bool Any = false;
-            for (int LaneIndex = LANE_COUNT - 1; LaneIndex >= 0; --LaneIndex)
-            {
-                if (RowOfLane(LaneIndex) != RowIndex || !RowEnabled[RowIndex] || !Config.LaneEnabled[LaneIndex])
-                    continue;
-
-                if (!Any)
-                    Result.RowBottom[RowIndex] = Y;
-
-                Any = true;
-                Result.LaneVisible[LaneIndex] = true;
-                Result.LaneBottom[LaneIndex] = Y;
-                Result.LaneTop[LaneIndex] = Y + LANE_HEIGHT;
-                Result.RowTop[RowIndex] = Y + LANE_HEIGHT;
-                Y += LANE_HEIGHT + LANE_GAP;
-            }
-
-            if (Any)
-            {
-                Result.RowVisible[RowIndex] = true;
-                Y += ROW_GAP - LANE_GAP;
-            }
-        }
-
-        Result.ScaleTop = Y > 1.0f ? Y - ROW_GAP + 0.5f : 1.0f;
-        return Result;
-    }
-
-    //--------------------------------------------------------------------------
     // Text
     //--------------------------------------------------------------------------
     SCString Duration(int Seconds)
@@ -1461,77 +1608,11 @@ namespace
         return SCString(Buffer);
     }
 
-    const char* BandWord(Band Value)
-    {
-        switch (Value)
-        {
-        case BAND_PRE_MARKET:
-            return "PRE";
-        case BAND_POST_MARKET:
-            return "POST";
-        case BAND_LUNCH:
-            return "LUNCH";
-        case BAND_BREAK:
-            return "BREAK";
-        case BAND_WEEKEND:
-            return "WEEKEND";
-        default:
-            return "";
-        }
-    }
-
-    // "LDN  1:17:53 left", "TKY  opens in 8:17:53", "NY  Thanksgiving, opens in 1d 2:10:00"
     SCString LaneStatus(int LaneIndex, const LaneOutlook& Lane, const Clocks& Now)
     {
-        SCString Text = LaneShortName(LaneIndex);
-        Text += "  ";
-
-        if (Lane.Now == BAND_OPEN)
-        {
-            if (Lane.ChangeIn >= 0)
-            {
-                Text += Duration(Lane.ChangeIn);
-                Text += " left";
-            }
-            else
-                Text += "open";
-            return Text;
-        }
-
-        switch (Lane.Now)
-        {
-        case BAND_PRE_MARKET:
-            Text += "pre-market, ";
-            break;
-        case BAND_POST_MARKET:
-            Text += "post-market, ";
-            break;
-        case BAND_LUNCH:
-            Text += "lunch, ";
-            break;
-        case BAND_BREAK:
-            Text += "break, ";
-            break;
-        case BAND_WEEKEND:
-            Text += "weekend, ";
-            break;
-        case BAND_HOLIDAY:
-            Text += HolidayName(LaneIndex, Now);
-            Text += ", ";
-            break;
-        default:
-            break;
-        }
-
-        if (Lane.OpenIn >= 0)
-        {
-            Text += "opens in ";
-            Text += Duration(Lane.OpenIn);
-        }
-        else
-            Text += "closed";
-
-        return Text;
+        char Buffer[128];
+        LaneStatusText(LaneIndex, Lane, Now, Buffer, sizeof(Buffer));
+        return SCString(Buffer);
     }
 
     struct ZoneLabel
@@ -2103,79 +2184,9 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
         Header += Clock;
     }
 
-    if (RowEnabled[ROW_STOCKS])
-    {
-        SCString Open;
-        int NextLane = -1;
-        for (int LaneIndex = LANE_SYDNEY; LaneIndex <= LANE_NEW_YORK; ++LaneIndex)
-        {
-            const LaneOutlook& Lane = Ahead.Lanes[LaneIndex];
-            if (!Config.LaneEnabled[LaneIndex])
-                continue;
-
-            if (Lane.Now == BAND_OPEN)
-            {
-                Open += Open.GetLength() > 0 ? ", " : "";
-                Open += LaneShortName(LaneIndex);
-                if (Lane.ChangeIn >= 0)
-                {
-                    Open += " ";
-                    Open += Duration(Lane.ChangeIn);
-                }
-            }
-            else if (Lane.OpenIn > 0 && (NextLane < 0 || Lane.OpenIn < Ahead.Lanes[NextLane].OpenIn))
-                NextLane = LaneIndex;
-        }
-
-        Header += " | Open: ";
-        Header += Open.GetLength() > 0 ? Open : SCString("none");
-        if (NextLane >= 0)
-        {
-            Header += " | Next: ";
-            Header += LaneShortName(NextLane);
-            Header += " in ";
-            Header += Duration(Ahead.Lanes[NextLane].OpenIn);
-        }
-    }
-
-    if (RowEnabled[ROW_FOREX])
-    {
-        SCString Desks;
-        for (int LaneIndex = LANE_FX_SYDNEY; LaneIndex <= LANE_FX_NEW_YORK; ++LaneIndex)
-        {
-            if (Config.LaneEnabled[LaneIndex] && Ahead.Lanes[LaneIndex].Now == BAND_OPEN)
-            {
-                Desks += Desks.GetLength() > 0 ? "+" : "";
-                Desks += LaneShortName(LaneIndex);
-            }
-        }
-        Header += " | FX: ";
-        Header += Desks.GetLength() > 0 ? Desks : SCString("closed");
-    }
-
-    if (RowEnabled[ROW_CME] && Config.LaneEnabled[LANE_CME])
-    {
-        Header += " | CME: ";
-        const LaneOutlook& Cme = Ahead.Lanes[LANE_CME];
-        if (Cme.Now == BAND_OPEN)
-        {
-            Header += "open";
-            if (Cme.ChangeIn >= 0)
-            {
-                Header += Cme.Next == BAND_BREAK ? ", break in " : ", closes in ";
-                Header += Duration(Cme.ChangeIn);
-            }
-        }
-        else
-        {
-            Header += Cme.Now == BAND_BREAK ? "break" : "closed";
-            if (Cme.OpenIn > 0)
-            {
-                Header += ", opens in ";
-                Header += Duration(Cme.OpenIn);
-            }
-        }
-    }
+    char Markets[512];
+    MarketsStatusText(Ahead, Config, Markets, sizeof(Markets));
+    Header += Markets;
 
     if (Input_ShowBarCountdown.GetYesNo() && SecondsPerBar > 0)
     {
