@@ -911,8 +911,9 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
                 // Check if next bar jumps past or to the period start
                 if (NextBarTime == -1)
                 {
-                    // Last bar in chart - check if we're close to period start
-                    return (PeriodStart - BarTime) <= 3600;  // Within 1 hour
+                    // Last bar in chart: mark it only when it runs up to the period start,
+                    // so live bars are not flagged early and left stale once new bars arrive
+                    return sc.SecondsPerBar > 0 && BarTime + sc.SecondsPerBar >= PeriodStart;
                 }
                 return (NextBarTime >= PeriodStart);
             }
