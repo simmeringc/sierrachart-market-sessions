@@ -226,25 +226,23 @@ int main(int ArgumentCount, char** Arguments)
 
     Svg Out(Width, Height);
     const unsigned Background = 0x0A0C10;
-    const unsigned Grid = 0x1A1F2B;
     const unsigned AxisText = 0x8A94A6;
 
     Out.Rect(0, 0, Width, Height, Background);
     Out.Rect(0, TrayTop - 9, Width, 1, 0x232A38);
 
     //--------------------------------------------------------------------------
-    // Price graph: grid, session boxes, candles
+    // Price graph: session boxes and candles
     //--------------------------------------------------------------------------
     const double Step = 10.0;
     for (double Price = std::ceil(Low / Step) * Step; Price <= High; Price += Step)
     {
-        Out.Line(Left, PriceY(Price), Right, PriceY(Price), Grid);
         char Label[32];
         std::snprintf(Label, sizeof(Label), "%.2f", Price);
         Out.Text(Right + 10, PriceY(Price), Label, AxisText, 13);
     }
 
-    // Vertical grid every three hours and at each new day, labeled on the time axis
+    // Time-axis labels every three hours and at each new day
     for (int Index = 0; Index < Count; ++Index)
     {
         LocalTime Time = ToLocalTime(Bars[Index].Start);
@@ -257,7 +255,6 @@ int main(int ArgumentCount, char** Arguments)
         const double X = BarX(Index) - Spacing / 2;
         if (X < 30)
             continue;
-        Out.Line(X, PriceTop, X, TrayBottom, Grid);
 
         static const char* const WEEKDAYS[7] = { "Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat" };
         char Label[32];
