@@ -1034,6 +1034,42 @@ namespace MarketSchedule
         MarkClosure(Classify(ClocksAt(BarEnd), Config), Bar);
     }
 
+    // A stock exchange's own wall clock
+    inline const LocalTime& HubClock(const Clocks& Now, int Hub)
+    {
+        switch (Hub)
+        {
+        case LANE_SYDNEY: return Now.Sydney;
+        case LANE_TOKYO: return Now.Tokyo;
+        case LANE_HONG_KONG: return Now.HongKong;
+        case LANE_INDIA: return Now.India;
+        case LANE_LONDON: return Now.London;
+        default: return Now.NewYork;
+        }
+    }
+
+    // Whether an exchange's session ended in the gap between two bars, which
+    // ends its box. A chart with no bars between sessions shows a closed day
+    // only as a gap, so the gap is probed with holidays counted whether or not
+    // they are shown, and a new local date also ends the session. The date
+    // covers missing data and closures the calendars do not know.
+    template <class ClocksAtFunction>
+    bool SessionClosedInGap(ClocksAtFunction& ClocksAt, Instant PreviousEnd, Instant NextStart,
+        const Settings& Config, int Hub)
+    {
+        if (NextStart - PreviousEnd < MIN_CLOSURE_GAP_SECONDS)
+            return false;
+
+        const LocalTime Before = HubClock(ClocksAt(PreviousEnd - 1), Hub);
+        const LocalTime After = HubClock(ClocksAt(NextStart), Hub);
+        if (Before.Year != After.Year || Before.Month != After.Month || Before.Day != After.Day)
+            return true;
+
+        Settings WithHolidays = Config;
+        WithHolidays.ShowHolidays = true;
+        return !InSessionBox(Classify(ClocksAt(PreviousEnd + (NextStart - PreviousEnd) / 2), WithHolidays).Lanes[Hub]);
+    }
+
     //--------------------------------------------------------------------------
     // Looking ahead from now
     //--------------------------------------------------------------------------
@@ -2163,20 +2199,9 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
             }
         };
 
-        // A gap between bars across a closed session also ends its box, such
-        // as the night between two days on a chart with regular hours only
-        bool GapChecked = false;
-        Snapshot AtGap {};
-        if (sc.Index > 0)
-        {
-            const Instant PreviousEnd = ToInstant(sc.BaseDateTimeIn[sc.Index - 1]) + SecondsPerBar;
-            const Instant Start = ToInstant(sc.BaseDateTimeIn[sc.Index]);
-            if (Start - PreviousEnd >= MIN_CLOSURE_GAP_SECONDS)
-            {
-                AtGap = Classify(ClocksAt(PreviousEnd + (Start - PreviousEnd) / 2), Config);
-                GapChecked = true;
-            }
-        }
+        // The end of the previous bar, or its start on tick, volume and range bars
+        const Instant PreviousEnd = sc.Index > 0 ? ToInstant(sc.BaseDateTimeIn[sc.Index - 1]) + SecondsPerBar : 0;
+        const Instant ThisStart = ToInstant(sc.BaseDateTimeIn[sc.Index]);
         const int InBox = static_cast<int>(sc.Subgraph[1].Arrays[SESSION_BOX_ARRAY][sc.Index]);
 
         for (int Hub = 0; Hub < BOX_COUNT; ++Hub)
@@ -2200,9 +2225,10 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
 
             const bool Enabled = sc.Input[BOX_INPUT_BASE + Hub].GetYesNo() && Lanes.LaneVisible[Hub];
             const bool InSession = Enabled && ((InBox >> Hub) & 1) != 0;
-            const bool ClosedInGap = GapChecked && !InSessionBox(AtGap.Lanes[Hub]);
-
-            if (Active && (!InSession || ClosedInGap))
+            // A gap across a closed session also ends the box, such as the night
+            // between two days on a chart with regular hours only
+            if (Active && (!InSession
+                || (sc.Index > 0 && SessionClosedInGap(ClocksAt, PreviousEnd, ThisStart, Config, Hub))))
             {
                 if (StartIndex < sc.Index)
                 {

@@ -270,16 +270,6 @@ int main(int ArgumentCount, char** Arguments)
 
     // Session boxes, as the study draws them on the price graph: sessions
     // before closure marks, ended by a gap across a closed session
-    auto ClosedInGap = [&](int Index, int Hub)
-    {
-        if (Index == 0 || Index >= Count)
-            return false;
-        const Instant PreviousEnd = Bars[Index - 1].Start + BAR_SECONDS;
-        const Instant Gap = Bars[Index].Start - PreviousEnd;
-        return Gap >= MIN_CLOSURE_GAP_SECONDS
-            && !InSessionBox(Classify(ClocksAt(PreviousEnd + Gap / 2), Config).Lanes[Hub]);
-    };
-
     for (int Hub = LANE_SYDNEY; Hub <= LANE_NEW_YORK; ++Hub)
     {
         int Start = -1;
@@ -297,7 +287,8 @@ int main(int ArgumentCount, char** Arguments)
         for (int Index = 0; Index < Count; ++Index)
         {
             const bool In = InSessionBox(Sessions[Index].Lanes[Hub]);
-            if (Start >= 0 && (!In || ClosedInGap(Index, Hub)))
+            if (Start >= 0 && (!In
+                || SessionClosedInGap(ClocksAt, Bars[Index - 1].Start + BAR_SECONDS, Bars[Index].Start, Config, Hub)))
                 DrawBox(Index - 1, false);
             if (!In)
                 continue;

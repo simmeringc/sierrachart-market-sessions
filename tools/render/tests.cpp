@@ -5,6 +5,9 @@
 
 #include <cstdio>
 #include <cstring>
+#include <initializer_list>
+#include <utility>
+#include <vector>
 
 using namespace MarketSchedule;
 using Zones::At;
@@ -210,6 +213,83 @@ static void TestHolidaySessions()
     CHECK_EQ(At_(2026, 11, 26, 14, 0, NoHolidays).Lanes[LANE_CME], BAND_OPEN);
 }
 
+// Runs the study's box rule over a sequence of bars and returns each box as
+// its first and last bar
+static std::vector<std::pair<int, int>> Boxes(const std::vector<Instant>& Starts, int Hub, const Settings& Config)
+{
+    std::vector<std::pair<int, int>> Result;
+    int Start = -1;
+    for (int Index = 0; Index < static_cast<int>(Starts.size()); ++Index)
+    {
+        const bool In = InSessionBox(ClassifyBar(ClocksAt, Starts[Index], 300, Config).Lanes[Hub]);
+        if (Start >= 0 && (!In || SessionClosedInGap(ClocksAt, Starts[Index - 1] + 300, Starts[Index], Config, Hub)))
+        {
+            Result.push_back({ Start, Index - 1 });
+            Start = -1;
+        }
+        if (In && Start < 0)
+            Start = Index;
+    }
+    if (Start >= 0)
+        Result.push_back({ Start, static_cast<int>(Starts.size()) - 1 });
+    return Result;
+}
+
+// 5-minute bars from Start to End, New York time, on each listed day
+static std::vector<Instant> Session(std::initializer_list<int> Days, int Year, int Month, int StartHour,
+    int StartMinute, int EndHour, int EndMinute)
+{
+    std::vector<Instant> Starts;
+    for (int Day : Days)
+    {
+        for (Instant Time = At(Year, Month, Day, StartHour, StartMinute); Time < At(Year, Month, Day, EndHour, EndMinute);
+             Time += 300)
+            Starts.push_back(Time);
+    }
+    return Starts;
+}
+
+static void TestSessionBoxes()
+{
+    // A regular-hours chart: one New York box per day
+    const std::vector<Instant> Week = Session({ 7, 8, 9 }, 2026, 12, 9, 30, 16, 0);
+    const auto Daily = Boxes(Week, LANE_NEW_YORK, Defaults);
+    CHECK_EQ(static_cast<int>(Daily.size()), 3);
+    CHECK_EQ(Daily[1].first, 78);
+    CHECK_EQ(Daily[1].second, 155);
+
+    // Without pre and post market, Friday keeps its last bar
+    Settings Regular;
+    Regular.ShowExtendedHours = false;
+    const auto Friday = Boxes(Session({ 4 }, 2026, 12, 9, 30, 16, 0), LANE_NEW_YORK, Regular);
+    CHECK_EQ(static_cast<int>(Friday.size()), 1);
+    CHECK_EQ(Friday[0].second, 77);
+
+    // Thanksgiving splits the week even when holidays are hidden
+    Settings NoHolidays;
+    NoHolidays.ShowHolidays = false;
+    const std::vector<Instant> Thanksgiving = Session({ 25, 27 }, 2026, 11, 9, 30, 16, 0);
+    CHECK_EQ(static_cast<int>(Boxes(Thanksgiving, LANE_NEW_YORK, NoHolidays).size()), 2);
+    CHECK_EQ(static_cast<int>(Boxes(Thanksgiving, LANE_NEW_YORK, Defaults).size()), 2);
+
+    // A missing day of data splits too
+    CHECK_EQ(static_cast<int>(Boxes(Session({ 7, 9 }, 2026, 12, 9, 30, 16, 0), LANE_NEW_YORK, Defaults).size()), 2);
+
+    // The Tokyo lunch break, with no bars during it, stays inside one box
+    std::vector<Instant> Tokyo = Session({ 8 }, 2026, 12, 19, 0, 21, 30);
+    const std::vector<Instant> Afternoon = Session({ 8 }, 2026, 12, 22, 30, 23, 59);
+    Tokyo.insert(Tokyo.end(), Afternoon.begin(), Afternoon.end());
+    for (const Settings& Config : { Defaults, Regular })
+    {
+        const auto Lunch = Boxes(Tokyo, LANE_TOKYO, Config);
+        CHECK_EQ(static_cast<int>(Lunch.size()), 1);
+    }
+
+    // ES through the maintenance break: the break ends no session box
+    const auto Overnight = Boxes(Session({ 8 }, 2026, 12, 0, 0, 23, 55), LANE_LONDON, Defaults);
+    CHECK_EQ(static_cast<int>(Overnight.size()), 1);
+}
+
 static void TestBars()
 {
     // The last bar before the maintenance break carries it
@@ -228,12 +308,6 @@ static void TestBars()
     MarkGapAfterBar(ClocksAt, At(2026, 12, 8, 3, 5), At(2026, 12, 8, 3, 25), Defaults, Bar);
     CHECK_EQ(Bar.Lanes[LANE_CME], BAND_OPEN);
     CHECK_EQ(Bar.Lanes[LANE_LONDON], BAND_OPEN);
-
-    // A regular-hours chart jumps from 16:00 to the next 09:30. The night in
-    // between is outside the New York session, which ends its box
-    CHECK(InSessionBox(At_(2026, 12, 8, 15, 55).Lanes[LANE_NEW_YORK]));
-    CHECK(!InSessionBox(At_(2026, 12, 9, 0, 45).Lanes[LANE_NEW_YORK]));
-    CHECK(InSessionBox(At_(2026, 12, 9, 9, 30).Lanes[LANE_NEW_YORK]));
 
     // The Friday close carries the weekend in every row
     Bar = ClassifyBar(ClocksAt, At(2026, 12, 4, 16, 55), 300, Defaults);
@@ -317,6 +391,7 @@ int main()
     TestSessions();
     TestHolidaySessions();
     TestBars();
+    TestSessionBoxes();
     TestLookAhead();
     TestText();
 
