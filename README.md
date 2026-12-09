@@ -4,89 +4,138 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="License: MIT"></a>
   <img src="https://img.shields.io/badge/C%2B%2B-17-00599C.svg" alt="C++17">
   <img src="https://img.shields.io/badge/Sierra%20Chart-ACSIL-1F4E79.svg" alt="Sierra Chart ACSIL">
+  <a href="https://github.com/simmeringc/sierrachart-market-schedule/actions/workflows/ci.yml"><img src="https://github.com/simmeringc/sierrachart-market-schedule/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
 </p>
 
-## Overview
+<p align="center">The world's trading day under your chart: every exchange, forex desk and Globex break on its own local clock.</p>
 
-Market Schedule is a custom study for [Sierra Chart](https://www.sierrachart.com). It draws
-the Sydney, Tokyo, London and New York sessions as colored ribbons under the price chart,
-marks the CME end-of-day windows above them, and counts down to whatever comes next. One
-glance tells you which markets are open, how long they have left and when the next one
-starts.
+Market Schedule is a custom study for [Sierra Chart](https://www.sierrachart.com). It lays a tray under the price graph with three rows. Stocks shows Sydney, Tokyo, Hong Kong, India, London and New York. Forex shows the four interbank desks. CME shows Globex, its daily break and its weekends. Each market keeps its own hours, holidays and clock changes, and the tray counts down to whatever happens next.
 
-<p align="center">
-  <img src="docs/images/screenshot.png" alt="Market Schedule under an ES futures chart: session ribbons, CME windows and the live header" width="900">
-</p>
+<a href="docs/images/screenshot.png"><img src="docs/images/screenshot.png" alt="Session boxes over ES 5-minute candles, with the stocks, forex and CME rows below and a status line reading Open: LDN, Next: NY, CME: open"></a>
+
+<p align="center"><sub>Rendered from the study's session logic on real ES 5-minute bars by <a href="tools/render">tools/render</a>.</sub></p>
+
+## Contents
+
+1. [Features](#features)
+2. [Getting started](#getting-started)
+3. [Usage](#usage)
+4. [Settings](#settings)
+5. [How it works](#how-it-works)
+6. [Testing](#testing)
+7. [Limitations](#limitations)
 
 ## Features
 
-- **Session ribbons:** Sydney, Tokyo, London and New York as stacked bands across every loaded bar, including sessions that run past midnight
-- **CME windows:** Day Close, Post-Close and the daily Maintenance break in their own lanes. The break is marked even though no bars print during it
-- **Live header:** A clock, every active session with time left, the next session with time until it opens, and a countdown to the bar close
-- **Lane labels:** Each lane is named at the left edge with its own countdown
-- **Replay aware:** In bar replay the clock and countdowns follow replay time
-- **Configurable:** Every start, end and color is an input, and each session can be turned off
+**Three rows, eleven lanes:** Six stock exchanges, four forex desks and CME Globex, each in its own lane. US pre and post market and the Tokyo and Hong Kong lunch breaks get their own quieter shades.
+
+**Local clocks:** Hours are entered in each market's own time. London, New York and Sydney change their clocks on different dates, and every band moves with its city, whatever time zone the chart uses.
+
+**Holidays and early closes:** Exchange holidays and half days for each market, the forex desks' Christmas and New Year, and CME holiday hours. Holiday bands carry the holiday's name.
+
+**Weekends and the Globex break:** The daily maintenance break and the weekend close are marked even though no bars print during them.
+
+**Live status line:** The region name shows the clock, which exchanges are open and for how long, what opens next, the active forex desks, Globex, and a countdown to the bar close.
+
+**Lane labels:** Each lane is named at the left edge with its own countdown, such as `TKY opens in 12:12:07` or `LDN 4:42:07 left`.
+
+**Session boxes:** Each exchange's high and low, or open and close, boxed on the price graph, with an optional midline. The box for a session still in progress is labeled `live`.
+
+**Alerts:** An optional sound and alert as each exchange opens, as the London and New York forex desks start to overlap, and as Globex reopens.
+
+**Replay aware:** In bar replay the clock and every countdown follow replay time.
 
 ## Getting started
 
-Sierra Chart runs on Windows and needs version 2497 or later for this study. Its Remote
-Build compiles the study with GCC on Sierra Chart's servers, so no local toolchain is needed.
+Sierra Chart runs on Windows. Its Remote Build compiles the study with GCC on Sierra Chart's servers, so no local toolchain is needed. The study was built against the version 2784 headers, and older versions may lack some of the functions it calls.
 
-1. Copy `CS-Market-Schedule.cpp` into the `ACS_Source` folder of your Sierra Chart install,
-   usually `C:\SierraChart\ACS_Source`.
-2. In Sierra Chart, open **Analysis >> Build Custom Studies DLL**, pick the file with
-   **File >> Select Files** and run **Build >> Remote Build**.
-3. Open an intraday chart, choose **Analysis >> Studies**, press **Add Custom Study** and add
-   **Market Schedule**.
+1. Copy `CS-Market-Schedule.cpp` into the `ACS_Source` folder of your Sierra Chart install, usually `C:\SierraChart\ACS_Source`.
+2. In Sierra Chart, open **Analysis >> Build Custom Studies DLL**, pick the file with **File >> Select Files** and run **Build >> Remote Build**.
+3. Open an intraday chart, choose **Analysis >> Studies**, press **Add Custom Study** and add **Market Schedule**.
 
 ## Usage
 
-The study opens in its own region below the price graph. The top lanes hold the CME windows,
-the lower lanes hold the four sessions, and the region name becomes a live status line:
+The tray opens in its own region below the price graph, and its name becomes the status line:
 
 ```text
-Market Schedule | 10:42:07 ET (10:42:07 AM) | Active: London 03:00 - 12:00 (1:17:53 left), New York 08:00 - 17:00 (6:17:53 left) | Next: Day Close 16:15 - 16:30 (in 5:32:53) | Bar: 2:53
+Market Schedule | 06:47:53 ET (6:47:53 AM) | Open: LDN 4:42:07 | Next: NY in 2:42:07 | FX: LDN | CME: open, break in 10:12:07 | Bar: 2:07
 ```
 
 During bar replay the line starts with `Market Schedule [REPLAY]`.
 
-Times are read in the chart's time zone. The defaults are US Eastern Time, so if your chart
-uses another zone, shift each time by the difference and set **Clock Timezone Label** to
-match.
+The clock shows chart time. **Clock Time Zone Label** set to `Auto` names the chart's zone when it is a common one, such as ET, CT, UTC or JST. Type any other label to show it instead.
+
+Band colors are the study's subgraph colors, so they can be changed in **Subgraphs** like any other study. Turn on **Session Open Alert** by picking a sound for it.
 
 ## Settings
 
 | Input | Default |
 | --- | --- |
-| Show Session Labels | Yes |
-| Enable Clock Display | Yes |
-| Clock Timezone Label | ET |
-| Enable Bar Countdown | Yes |
-| New York Start, New York End | 08:00, 17:00 |
-| London Start, London End | 03:00, 12:00 |
-| Tokyo Start, Tokyo End | 19:00, 04:00 |
-| Sydney Start, Sydney End | 17:00, 02:00 |
-| Day Close Start | 16:15 |
-| Day Close End / Post-Close Start | 16:30 |
-| Post-Close End / Maintenance Start | 17:00 |
-| Maintenance End | 18:00 |
+| Show Stocks Row, Show Forex Row, Show CME Row | Yes |
+| Show Lane Labels, Show Band Labels | Yes |
+| Show Clock, Show Bar Countdown | Yes |
+| Clock Time Zone Label | Auto |
+| Show Weekends, Show Holidays and Early Closes | Yes |
+| Show US Pre and Post Market, Show Tokyo and Hong Kong Lunch | Yes |
+| Show Session Boxes on Price Graph | Yes |
+| Session Boxes: Days of History | 5 |
+| Session Boxes: Range | High to Low |
+| Session Boxes: Show Labels | Yes |
+| Session Boxes: Show Midline | No |
+| Session Boxes: Fill Transparency | 88 |
+| Session Open Alert | Off |
 
-Each session has an on/off switch and a color. The CME schedule has one switch and a color
-for each of its three windows.
+Every lane and every box can be turned off on its own. The hours, each in its market's own time:
+
+| Market | Hours |
+| --- | --- |
+| Sydney (ASX) | 10:00 to 16:00 |
+| Tokyo (TSE) | 09:00 to 15:30, lunch 11:30 to 12:30 |
+| Hong Kong (HKEX) | 09:30 to 16:00, lunch 12:00 to 13:00 |
+| India (NSE) | 09:15 to 15:30 |
+| London (LSE) | 08:00 to 16:30 |
+| New York (NYSE) | 09:30 to 16:00, pre market from 04:00, post market to 20:00 |
+| Forex Sydney, Tokyo, London, New York | 08:00 to 17:00, 09:00 to 18:00, 08:00 to 17:00, 08:00 to 17:00 |
+| CME break | 17:00 to 18:00 New York time |
 
 ## How it works
 
-- **Bands:** Each lane is a pair of fill-rectangle subgraphs on a fixed 0 to 10 scale. A bar inside a window gets a full-height band, and a bar outside it gets a zero-height one
-- **Window test:** A bar belongs to a window when its time of day is at or after the start and before the end. When the start is later than the end, the window wraps past midnight. A window whose start equals its end never opens
-- **Closed market:** No bars print during the Maintenance break, so the study also marks the last bar before it when that bar ends within 15 minutes of the break. It compares full dates, so a break that starts at midnight is still found
-- **Clock:** Bar times are in the chart's time zone, so "now" is the system clock converted from UTC to that zone, or the replay time during bar replay
-- **Header and labels:** On the newest bar the study rebuilds the region name and redraws the lane labels at the first visible bar. `UpdateAlways` keeps them ticking between trades
+**Clocks:** Sierra Chart converts each bar's time to New York, London, Sydney, Tokyo, Hong Kong and India time. The study caches each city's offset per chart day and pins down the moment a clock changes, so a long chart still loads quickly.
+
+**Bands:** Each bar is classified at its midpoint, lane by lane, and stored in the subgraphs' extra arrays. Each state is drawn by a pair of fill-rectangle subgraphs, so its color is a normal subgraph setting.
+
+**Closures:** No bars print during the Globex break, a weekend or a holiday, so the bar before a gap is marked with the closure that the gap covers. On the newest bar, the closure is marked as soon as the bar's end reaches it.
+
+**Countdowns:** From "now", the system clock in the chart's zone or the replay time, the study walks forward in 5-minute steps for up to eight days and settles each change to the minute.
+
+**One file:** Sierra Chart's Remote Build takes a single source file, so the schedule logic and the study live together in `CS-Market-Schedule.cpp`. The logic sits in its own namespace with no Sierra Chart types, which lets the tests compile it on its own.
+
+## Testing
+
+`tools/render` compiles the schedule logic from the study file with any C++17 compiler and checks calendars, clock changes, holidays, closure marks and countdowns. CI runs it on every push.
+
+```sh
+make -C tools/render test
+```
+
+The same folder holds the renderer behind the image above. It draws the tray, labels, status line and session boxes the study would produce over real bars:
+
+```sh
+cd tools/render
+python3 fetch_bars.py ES=F 2026-12-07T15:00 2026-12-09T06:55 data/es-5m.csv
+make screenshot
+```
+
+Bars come from Yahoo Finance, which keeps about 60 days of 5-minute history, and are not stored in the repository. The renderer needs `rsvg-convert`.
 
 ## Limitations
 
-- **Fixed clock times:** Sessions are set in one time zone and do not follow other countries' clock changes. London and New York agree except for a few weeks each spring and autumn. Tokyo moves an hour against Eastern Time at each US clock change, and Sydney up to two hours over a year
-- **No calendar:** Weekends and exchange holidays are not known, so the header keeps counting on days the market is closed
-- **Day Close:** The default window is 3:15 to 3:30 PM CT, just after the conventional equity index day session. CME halted trading there until June 2021, and trading now runs through it
-- **Intraday charts:** On daily and longer bars every bar sits at midnight, falls inside the overnight sessions and is marked for the Maintenance break
-- **Tick, volume and range bars:** The bar countdown is hidden. Any bar followed by a gap over the Maintenance break is marked, and a live bar waits for the next bar to print
-- **Long bars:** Bands follow each bar's start time, so a bar longer than a window can skip it, such as Day Close on 30-minute bars
+**Holiday tables:** US, UK, Australian and Japanese holidays follow their rules for any year. Hong Kong and India holidays follow the moon and are listed for 2026 and 2027 only.
+
+**Hours in local time:** The defaults are regular cash session hours. Exchanges change their hours from time to time, and each window can be edited to match.
+
+**Intraday charts:** Session boxes are hidden on bars of 4 hours and longer. On daily bars each bar sits at midnight, so the bands show the state at that moment.
+
+**Tick, volume and range bars:** The bar countdown is hidden, and closures are marked from the gaps between bars.
+
+**Long bars:** A bar is classified at its midpoint, so a window shorter than a bar, such as a lunch break on 2-hour bars, can be skipped. The Globex break is still found on bars longer than 30 minutes.

@@ -8,8 +8,10 @@
 // - CME: Globex trading, the daily maintenance break and the weekend
 //
 // Every market keeps its own local hours, so the bands follow each city's clock
-// changes whatever time zone the chart uses. The region name is a live status
-// line with countdowns, and each lane is labeled with its own.
+// changes whatever time zone the chart uses. Weekends, exchange holidays, early
+// closes and CME holiday hours are marked. The region name is a live status line
+// with countdowns, and each lane is labeled with its own. Optional extras box each
+// exchange's session range on the price graph and alert as markets open.
 
 #include "sierrachart.h"
 
