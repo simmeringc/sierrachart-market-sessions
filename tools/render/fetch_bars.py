@@ -11,6 +11,7 @@ Times are New York wall clock. The output is CSV: unix_utc,open,high,low,close,v
 
 import csv
 import json
+import os
 import sys
 import urllib.request
 from datetime import datetime
@@ -44,6 +45,7 @@ def main():
             continue
         rows.append([stamp, *values])
 
+    os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
     with open(path, "w", newline="") as handle:
         writer = csv.writer(handle)
         writer.writerow(["unix_utc", "open", "high", "low", "close", "volume"])

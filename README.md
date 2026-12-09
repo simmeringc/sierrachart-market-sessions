@@ -37,7 +37,7 @@ Market Schedule is a custom study for [Sierra Chart](https://www.sierrachart.com
 
 **Live status line:** The region name shows the clock, which exchanges are open and for how long, what opens next, the active forex desks, Globex, and a countdown to the bar close.
 
-**Lane labels:** Each lane is named at the left edge with its own countdown, such as `TKY opens in 12:12:07` or `LDN 4:42:07 left`.
+**Lane labels:** Each lane is named at the left edge with its own countdown, such as `TKY  opens in 12:12:07` or `LDN  4:42:07 left`.
 
 **Session boxes:** Each exchange's high and low, or open and close, boxed on the price graph, with an optional midline. The box for a session still in progress is labeled `live`.
 
@@ -130,7 +130,7 @@ Bars come from Yahoo Finance, which keeps about 60 days of 5-minute history, and
 
 ## Limitations
 
-**Holiday tables:** US, UK, Australian and Japanese holidays follow their rules for any year. Hong Kong and India holidays follow the moon and are listed for 2026 and 2027 only.
+**Holiday tables:** US, UK, Australian and Japanese holidays follow their usual rules in any year, though one-off closures such as a national day of mourning are not known. Hong Kong and India holidays follow the moon and are listed for 2026 and 2027. In other years only the holidays with fixed dates and the Easter holidays are marked.
 
 **Hours in local time:** The defaults are regular cash session hours. Exchanges change their hours from time to time, and each window can be edited to match.
 

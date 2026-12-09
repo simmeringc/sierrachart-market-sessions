@@ -253,6 +253,8 @@ int main(int ArgumentCount, char** Arguments)
             continue;
 
         const double X = BarX(Index) - Spacing / 2;
+        if (X < 30)
+            continue;
         Out.Line(X, PriceTop, X, TrayBottom, Grid);
 
         static const char* const WEEKDAYS[7] = { "Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat" };
@@ -384,15 +386,6 @@ int main(int ArgumentCount, char** Arguments)
         const double Y = TrayY((Lanes.LaneTop[LaneIndex] + Lanes.LaneBottom[LaneIndex]) / 2);
         Out.Rect(Left, Y - 9, std::strlen(Status) * 8.3 + 10, 18, Background);
         Out.Text(Left + 5, Y, Status, Color, 13, true);
-    }
-
-    // Row names in the gaps between rows
-    static const char* const ROW_NAMES[ROW_COUNT] = { "STOCKS", "FOREX", "CME" };
-    for (int RowIndex = 0; RowIndex < ROW_COUNT; ++RowIndex)
-    {
-        if (Lanes.RowVisible[RowIndex])
-            Out.Text(Right + 10, TrayY((Lanes.RowTop[RowIndex] + Lanes.RowBottom[RowIndex]) / 2), ROW_NAMES[RowIndex],
-                AxisText, 12, true);
     }
 
     // The region name the study writes: clock, markets and the bar countdown
