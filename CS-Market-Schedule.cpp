@@ -1712,6 +1712,9 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
     const int BOX_INPUT_BASE = 59;
     const int BOX_COUNT = LANE_NEW_YORK + 1;
 
+    // Extra array of Subgraph[1], after the rows, holding each bar's box sessions as bits
+    const int SESSION_BOX_ARRAY = ROW_COUNT;
+
     SCInputRef Input_OpenAlert = sc.Input[65];
 
     // Inputs 11-21 switch each lane on or off, in lane order
@@ -1966,6 +1969,16 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
         Snapshot State = ClassifyBar(ClocksAt, BarStart, SecondsPerBar, Config);
         const Instant BarEnd = BarStart + SecondsPerBar;
 
+        // Session boxes follow the sessions themselves, before any closure
+        // the bar runs into is marked
+        int InBox = 0;
+        for (int Hub = 0; Hub < BOX_COUNT; ++Hub)
+        {
+            if (InSessionBox(State.Lanes[Hub]))
+                InBox |= 1 << Hub;
+        }
+        sc.Subgraph[1].Arrays[SESSION_BOX_ARRAY][Index] = static_cast<float>(InBox);
+
         // Daily and longer bars always have gaps between them, so only intraday
         // bars mark the closures their gaps cover
         if (BarPeriod.ChartDataType != INTRADAY_DATA)
@@ -2037,7 +2050,7 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
         // Sierra Chart keeps one alert per bar, so every open on this bar goes
         // into one message
         SCString Message;
-        auto Add = [&](const char* Event)
+        auto Add = [&](const SCString& Event)
         {
             if (!Message.IsEmpty())
                 Message += ", ";
@@ -2047,7 +2060,7 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
         for (int LaneIndex = LANE_SYDNEY; LaneIndex <= LANE_NEW_YORK; ++LaneIndex)
         {
             if (Opened(LaneIndex))
-                Add((SCString(LaneFullName(LaneIndex)) + " open").GetChars());
+                Add(SCString(LaneFullName(LaneIndex)) + " open");
         }
 
         const bool Overlap = BandAt(LANE_FX_LONDON, sc.Index) == BAND_OPEN && BandAt(LANE_FX_NEW_YORK, sc.Index) == BAND_OPEN;
@@ -2150,6 +2163,22 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
             }
         };
 
+        // A gap between bars across a closed session also ends its box, such
+        // as the night between two days on a chart with regular hours only
+        bool GapChecked = false;
+        Snapshot AtGap {};
+        if (sc.Index > 0)
+        {
+            const Instant PreviousEnd = ToInstant(sc.BaseDateTimeIn[sc.Index - 1]) + SecondsPerBar;
+            const Instant Start = ToInstant(sc.BaseDateTimeIn[sc.Index]);
+            if (Start - PreviousEnd >= MIN_CLOSURE_GAP_SECONDS)
+            {
+                AtGap = Classify(ClocksAt(PreviousEnd + (Start - PreviousEnd) / 2), Config);
+                GapChecked = true;
+            }
+        }
+        const int InBox = static_cast<int>(sc.Subgraph[1].Arrays[SESSION_BOX_ARRAY][sc.Index]);
+
         for (int Hub = 0; Hub < BOX_COUNT; ++Hub)
         {
             int& Active = sc.GetPersistentInt(100 + Hub * 2);
@@ -2170,10 +2199,10 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
                 Active = 0;
 
             const bool Enabled = sc.Input[BOX_INPUT_BASE + Hub].GetYesNo() && Lanes.LaneVisible[Hub];
-            const bool InSession = Enabled && InSessionBox(static_cast<Band>(static_cast<int>(
-                sc.Subgraph[Hub / MAX_SUBGRAPH_EXTRA_ARRAYS].Arrays[Hub % MAX_SUBGRAPH_EXTRA_ARRAYS][sc.Index])));
+            const bool InSession = Enabled && ((InBox >> Hub) & 1) != 0;
+            const bool ClosedInGap = GapChecked && !InSessionBox(AtGap.Lanes[Hub]);
 
-            if (Active && !InSession)
+            if (Active && (!InSession || ClosedInGap))
             {
                 if (StartIndex < sc.Index)
                 {

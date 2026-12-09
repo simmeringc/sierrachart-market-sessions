@@ -175,9 +175,11 @@ int main(int ArgumentCount, char** Arguments)
     // Classify every bar the way the study does
     //--------------------------------------------------------------------------
     std::vector<Snapshot> States(Count);
+    std::vector<Snapshot> Sessions(Count);
     for (int Index = 0; Index < Count; ++Index)
     {
         States[Index] = ClassifyBar(ClocksAt, Bars[Index].Start, BAR_SECONDS, Config);
+        Sessions[Index] = States[Index];
         const Instant End = Bars[Index].Start + BAR_SECONDS;
         if (Index + 1 < Count)
             MarkGapAfterBar(ClocksAt, End, Bars[Index + 1].Start, Config, States[Index]);
@@ -266,38 +268,51 @@ int main(int ArgumentCount, char** Arguments)
         Out.Text(X, AxisY, Label, Time.Seconds == 0 ? 0xD1D5DB : AxisText, 13, Time.Seconds == 0, "middle");
     }
 
-    // Session boxes, as the study draws them on the price graph
+    // Session boxes, as the study draws them on the price graph: sessions
+    // before closure marks, ended by a gap across a closed session
+    auto ClosedInGap = [&](int Index, int Hub)
+    {
+        if (Index == 0 || Index >= Count)
+            return false;
+        const Instant PreviousEnd = Bars[Index - 1].Start + BAR_SECONDS;
+        const Instant Gap = Bars[Index].Start - PreviousEnd;
+        return Gap >= MIN_CLOSURE_GAP_SECONDS
+            && !InSessionBox(Classify(ClocksAt(PreviousEnd + Gap / 2), Config).Lanes[Hub]);
+    };
+
     for (int Hub = LANE_SYDNEY; Hub <= LANE_NEW_YORK; ++Hub)
     {
         int Start = -1;
         double BoxHigh = 0, BoxLow = 0;
-        for (int Index = 0; Index <= Count; ++Index)
+        auto DrawBox = [&](int End, bool Live)
         {
-            const bool In = Index < Count && InSessionBox(States[Index].Lanes[Hub]);
-            if (In)
-            {
-                if (Start < 0)
-                {
-                    Start = Index;
-                    BoxHigh = Bars[Index].High;
-                    BoxLow = Bars[Index].Low;
-                }
-                BoxHigh = Bars[Index].High > BoxHigh ? Bars[Index].High : BoxHigh;
-                BoxLow = Bars[Index].Low < BoxLow ? Bars[Index].Low : BoxLow;
-                continue;
-            }
-            if (Start < 0)
-                continue;
-
-            const int End = Index - 1;
-            const bool Live = Index == Count;
             const double X1 = BarX(Start), X2 = BarX(End);
             const unsigned Color = LaneBandColor(Hub, BAND_OPEN);
             Out.Rect(X1, PriceY(BoxHigh), X2 - X1, PriceY(BoxLow) - PriceY(BoxHigh), Color, 0.12, Color, 0.75);
             Out.Text(X1 + 2, PriceY(BoxHigh) - 9, std::string(LaneShortName(Hub)) + (Live ? " live" : ""),
                 LaneTextColor(Hub), 13, true);
             Start = -1;
+        };
+
+        for (int Index = 0; Index < Count; ++Index)
+        {
+            const bool In = InSessionBox(Sessions[Index].Lanes[Hub]);
+            if (Start >= 0 && (!In || ClosedInGap(Index, Hub)))
+                DrawBox(Index - 1, false);
+            if (!In)
+                continue;
+
+            if (Start < 0)
+            {
+                Start = Index;
+                BoxHigh = Bars[Index].High;
+                BoxLow = Bars[Index].Low;
+            }
+            BoxHigh = Bars[Index].High > BoxHigh ? Bars[Index].High : BoxHigh;
+            BoxLow = Bars[Index].Low < BoxLow ? Bars[Index].Low : BoxLow;
         }
+        if (Start >= 0)
+            DrawBox(Count - 1, true);
     }
 
     for (int Index = 0; Index < Count; ++Index)

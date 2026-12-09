@@ -229,6 +229,12 @@ static void TestBars()
     CHECK_EQ(Bar.Lanes[LANE_CME], BAND_OPEN);
     CHECK_EQ(Bar.Lanes[LANE_LONDON], BAND_OPEN);
 
+    // A regular-hours chart jumps from 16:00 to the next 09:30. The night in
+    // between is outside the New York session, which ends its box
+    CHECK(InSessionBox(At_(2026, 12, 8, 15, 55).Lanes[LANE_NEW_YORK]));
+    CHECK(!InSessionBox(At_(2026, 12, 9, 0, 45).Lanes[LANE_NEW_YORK]));
+    CHECK(InSessionBox(At_(2026, 12, 9, 9, 30).Lanes[LANE_NEW_YORK]));
+
     // The Friday close carries the weekend in every row
     Bar = ClassifyBar(ClocksAt, At(2026, 12, 4, 16, 55), 300, Defaults);
     CHECK_EQ(Bar.Lanes[LANE_NEW_YORK], BAND_POST_MARKET);
