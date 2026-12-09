@@ -1,1079 +1,1410 @@
 // CS-Market-Schedule.cpp
-// Market Schedule Indicator
+// Market Schedule for Sierra Chart
 //
-// This indicator displays trading sessions and market schedule information in its own
-// dedicated chart region. It visualizes the current trading session (Sydney, Tokyo,
-// London, New York) and its history across every loaded bar, with live countdowns
-// to the end of each active session and the start of the next.
+// A tray under the price graph with three rows:
+// - Stocks: Sydney, Tokyo, Hong Kong, India, London and New York exchange hours,
+//   US pre and post market, and the Tokyo and Hong Kong lunch breaks
+// - Forex: the Sydney, Tokyo, London and New York interbank desks
+// - CME: Globex trading, the daily maintenance break and the weekend
 //
-// Trading Sessions (defaults in US Eastern Time):
-// - Sydney Session: 5:00 PM - 2:00 AM ET (crosses midnight)
-// - Tokyo Session: 7:00 PM - 4:00 AM ET (crosses midnight)
-// - London Session: 3:00 AM - 12:00 PM ET
-// - New York Session: 8:00 AM - 5:00 PM ET
-//
-// CME Schedule Events:
-// - Day Close: 4:15 PM - 4:30 PM ET (CME: 3:15-3:30 PM CT)
-// - Post-Close: 4:30 PM - 5:00 PM ET (CME: 3:30-4:00 PM CT)
-// - Maintenance: 5:00 PM - 6:00 PM ET (CME: 4:00-5:00 PM CT)
-//
-// Each session and window is drawn as a colored horizontal band in its own lane.
+// Every market keeps its own local hours, so the bands follow each city's clock
+// changes whatever time zone the chart uses. The region name is a live status
+// line with countdowns, and each lane is labeled with its own.
 
 #include "sierrachart.h"
 
 SCDLLName("Market Schedule")
 
 //==============================================================================
-// Market Schedule Indicator
+// Schedule core
+//
+// Plain C++ with no Sierra Chart types, so the render harness and tests in
+// tools/render can compile the same rules the study runs.
+//==============================================================================
+namespace MarketSchedule
+{
+    // Seconds since 1970-01-01 00:00 on whatever clock the caller uses
+    typedef long long Instant;
+
+    const int DAY_SECONDS = 86400;
+
+    constexpr int Hm(int Hour, int Minute)
+    {
+        return Hour * 3600 + Minute * 60;
+    }
+
+    //--------------------------------------------------------------------------
+    // Calendar arithmetic
+    //--------------------------------------------------------------------------
+    struct LocalTime
+    {
+        int Year = 1970;
+        int Month = 1;
+        int Day = 1;
+        int Weekday = 4;  // 0 = Sunday
+        int Seconds = 0;  // since local midnight
+    };
+
+    // Days since 1970-01-01 for a proleptic Gregorian date
+    inline long long DaysFromCivil(int Year, int Month, int Day)
+    {
+        const int Y = Year - (Month <= 2 ? 1 : 0);
+        const long long Era = (Y >= 0 ? Y : Y - 399) / 400;
+        const int YearOfEra = static_cast<int>(Y - Era * 400);
+        const int ShiftedMonth = Month > 2 ? Month - 3 : Month + 9;
+        const int DayOfYear = (153 * ShiftedMonth + 2) / 5 + Day - 1;
+        const int DayOfEra = YearOfEra * 365 + YearOfEra / 4 - YearOfEra / 100 + DayOfYear;
+        return Era * 146097 + DayOfEra - 719468;
+    }
+
+    inline LocalTime ToLocalTime(Instant LocalSeconds)
+    {
+        long long Days = LocalSeconds / DAY_SECONDS;
+        long long Remainder = LocalSeconds % DAY_SECONDS;
+        if (Remainder < 0)
+        {
+            Remainder += DAY_SECONDS;
+            --Days;
+        }
+
+        LocalTime Result;
+        Result.Seconds = static_cast<int>(Remainder);
+        Result.Weekday = static_cast<int>(((Days % 7) + 11) % 7);
+
+        const long long Shifted = Days + 719468;
+        const long long Era = (Shifted >= 0 ? Shifted : Shifted - 146096) / 146097;
+        const int DayOfEra = static_cast<int>(Shifted - Era * 146097);
+        const int YearOfEra = (DayOfEra - DayOfEra / 1460 + DayOfEra / 36524 - DayOfEra / 146096) / 365;
+        const int DayOfYear = DayOfEra - (365 * YearOfEra + YearOfEra / 4 - YearOfEra / 100);
+        const int ShiftedMonth = (5 * DayOfYear + 2) / 153;
+
+        Result.Day = DayOfYear - (153 * ShiftedMonth + 2) / 5 + 1;
+        Result.Month = ShiftedMonth < 10 ? ShiftedMonth + 3 : ShiftedMonth - 9;
+        Result.Year = static_cast<int>(YearOfEra + Era * 400) + (Result.Month <= 2 ? 1 : 0);
+        return Result;
+    }
+
+    //--------------------------------------------------------------------------
+    // Markets, lanes and bands
+    //--------------------------------------------------------------------------
+    // Local wall clocks of the six exchange cities at one instant
+    struct Clocks
+    {
+        LocalTime NewYork;
+        LocalTime London;
+        LocalTime Sydney;
+        LocalTime Tokyo;
+        LocalTime HongKong;
+        LocalTime India;
+    };
+
+    enum Lane
+    {
+        LANE_SYDNEY,
+        LANE_TOKYO,
+        LANE_HONG_KONG,
+        LANE_INDIA,
+        LANE_LONDON,
+        LANE_NEW_YORK,
+        LANE_FX_SYDNEY,
+        LANE_FX_TOKYO,
+        LANE_FX_LONDON,
+        LANE_FX_NEW_YORK,
+        LANE_CME,
+        LANE_COUNT
+    };
+
+    enum Row
+    {
+        ROW_STOCKS,
+        ROW_FOREX,
+        ROW_CME,
+        ROW_COUNT
+    };
+
+    enum Band
+    {
+        BAND_NONE,
+        BAND_OPEN,
+        BAND_PRE_MARKET,
+        BAND_POST_MARKET,
+        BAND_LUNCH,
+        BAND_HOLIDAY,
+        BAND_WEEKEND,
+        BAND_BREAK
+    };
+
+    inline Row RowOfLane(int LaneIndex)
+    {
+        if (LaneIndex <= LANE_NEW_YORK)
+            return ROW_STOCKS;
+        if (LaneIndex <= LANE_FX_NEW_YORK)
+            return ROW_FOREX;
+        return ROW_CME;
+    }
+
+    inline const char* LaneShortName(int LaneIndex)
+    {
+        static const char* const Names[LANE_COUNT] =
+            { "SYD", "TKY", "HK", "IND", "LDN", "NY", "SYD", "TKY", "LDN", "NY", "CME" };
+        return (LaneIndex >= 0 && LaneIndex < LANE_COUNT) ? Names[LaneIndex] : "";
+    }
+
+    inline const char* LaneFullName(int LaneIndex)
+    {
+        static const char* const Names[LANE_COUNT] =
+        {
+            "Sydney (ASX)", "Tokyo (TSE)", "Hong Kong (HKEX)", "India (NSE)", "London (LSE)",
+            "New York (NYSE)", "Sydney forex", "Tokyo forex", "London forex", "New York forex",
+            "CME Globex"
+        };
+        return (LaneIndex >= 0 && LaneIndex < LANE_COUNT) ? Names[LaneIndex] : "";
+    }
+
+    // Opening hours in seconds after local midnight. Exchange hours never wrap
+    // past midnight in their own city, so Start must be before End.
+    struct Hours
+    {
+        int Start;
+        int End;
+    };
+
+    inline bool IsWeekday(const LocalTime& Time)
+    {
+        return Time.Weekday >= 1 && Time.Weekday <= 5;
+    }
+
+    inline bool InHours(const LocalTime& Time, const Hours& Window)
+    {
+        return IsWeekday(Time) && Window.Start < Window.End
+            && Time.Seconds >= Window.Start && Time.Seconds < Window.End;
+    }
+
+    struct Settings
+    {
+        // Exchanges, each in its own city's time
+        Hours Sydney { Hm(10, 0), Hm(16, 0) };
+        Hours Tokyo { Hm(9, 0), Hm(15, 30) };
+        Hours HongKong { Hm(9, 30), Hm(16, 0) };
+        Hours India { Hm(9, 15), Hm(15, 30) };
+        Hours London { Hm(8, 0), Hm(16, 30) };
+        Hours NewYork { Hm(9, 30), Hm(16, 0) };
+        Hours PreMarket { Hm(4, 0), Hm(9, 30) };
+        Hours PostMarket { Hm(16, 0), Hm(20, 0) };
+        Hours TokyoLunch { Hm(11, 30), Hm(12, 30) };
+        Hours HongKongLunch { Hm(12, 0), Hm(13, 0) };
+
+        // Interbank forex desks, each in its own city's time
+        Hours FxSydney { Hm(8, 0), Hm(17, 0) };
+        Hours FxTokyo { Hm(9, 0), Hm(18, 0) };
+        Hours FxLondon { Hm(8, 0), Hm(17, 0) };
+        Hours FxNewYork { Hm(8, 0), Hm(17, 0) };
+
+        // CME Globex daily maintenance break in New York time. The week also
+        // closes on Friday at its start and opens on Sunday at its end.
+        Hours CmeBreak { Hm(17, 0), Hm(18, 0) };
+
+        bool LaneEnabled[LANE_COUNT] = { true, true, true, true, true, true, true, true, true, true, true };
+        bool ShowExtendedHours = true;
+        bool ShowLunchBreaks = true;
+        bool ShowWeekends = true;
+    };
+
+    // What each lane shows at one instant. A row closure (weekend, or a forex
+    // holiday) covers the whole row and leaves its lanes empty.
+    struct Snapshot
+    {
+        Band Lanes[LANE_COUNT] = {};
+        Band Rows[ROW_COUNT] = {};
+    };
+
+    inline Band EffectiveBand(const Snapshot& State, int LaneIndex)
+    {
+        const Band RowBand = State.Rows[RowOfLane(LaneIndex)];
+        return RowBand != BAND_NONE ? RowBand : State.Lanes[LaneIndex];
+    }
+
+    inline bool IsCmeBreak(const LocalTime& NewYork, const Settings& Config)
+    {
+        return NewYork.Weekday >= 1 && NewYork.Weekday <= 4
+            && NewYork.Seconds >= Config.CmeBreak.Start && NewYork.Seconds < Config.CmeBreak.End;
+    }
+
+    inline Snapshot Classify(const Clocks& Now, const Settings& Config)
+    {
+        Snapshot Result;
+        const bool* Enabled = Config.LaneEnabled;
+        const LocalTime& NewYork = Now.NewYork;
+        const int Weekday = NewYork.Weekday;
+        const int Seconds = NewYork.Seconds;
+
+        //----------------------------------------------------------------------
+        // Stocks
+        //----------------------------------------------------------------------
+        const bool SydneyHours = InHours(Now.Sydney, Config.Sydney);
+        const bool TokyoHours = InHours(Now.Tokyo, Config.Tokyo);
+        const bool HongKongHours = InHours(Now.HongKong, Config.HongKong);
+        const bool IndiaHours = InHours(Now.India, Config.India);
+        const bool LondonHours = InHours(Now.London, Config.London);
+        const bool NewYorkHours = InHours(NewYork, Config.NewYork);
+        const bool PreHours = Config.ShowExtendedHours && InHours(NewYork, Config.PreMarket);
+        const bool PostHours = Config.ShowExtendedHours && InHours(NewYork, Config.PostMarket);
+
+        // The stock week ends after the last New York session on Friday and
+        // starts again when the first enabled Asian exchange opens.
+        const int FridayClose = Config.ShowExtendedHours ? Config.PostMarket.End : Config.NewYork.End;
+        const bool AsiaOpen = (Enabled[LANE_SYDNEY] && SydneyHours) || (Enabled[LANE_TOKYO] && TokyoHours)
+            || (Enabled[LANE_HONG_KONG] && HongKongHours) || (Enabled[LANE_INDIA] && IndiaHours);
+        const bool StocksWeekend = (Weekday == 5 && Seconds >= FridayClose) || Weekday == 6
+            || (Weekday == 0 && !AsiaOpen);
+
+        if (StocksWeekend)
+        {
+            Result.Rows[ROW_STOCKS] = Config.ShowWeekends ? BAND_WEEKEND : BAND_NONE;
+        }
+        else
+        {
+            if (SydneyHours)
+                Result.Lanes[LANE_SYDNEY] = BAND_OPEN;
+
+            if (TokyoHours)
+                Result.Lanes[LANE_TOKYO] = Config.ShowLunchBreaks && InHours(Now.Tokyo, Config.TokyoLunch)
+                    ? BAND_LUNCH : BAND_OPEN;
+
+            if (HongKongHours)
+                Result.Lanes[LANE_HONG_KONG] = Config.ShowLunchBreaks && InHours(Now.HongKong, Config.HongKongLunch)
+                    ? BAND_LUNCH : BAND_OPEN;
+
+            if (IndiaHours)
+                Result.Lanes[LANE_INDIA] = BAND_OPEN;
+
+            if (LondonHours)
+                Result.Lanes[LANE_LONDON] = BAND_OPEN;
+
+            if (NewYorkHours)
+                Result.Lanes[LANE_NEW_YORK] = BAND_OPEN;
+            else if (PreHours)
+                Result.Lanes[LANE_NEW_YORK] = BAND_PRE_MARKET;
+            else if (PostHours)
+                Result.Lanes[LANE_NEW_YORK] = BAND_POST_MARKET;
+        }
+
+        //----------------------------------------------------------------------
+        // Forex: the interbank week runs from Sunday to Friday 17:00 New York
+        //----------------------------------------------------------------------
+        const bool ForexWeekend = (Weekday == 5 && Seconds >= Hm(17, 0)) || Weekday == 6
+            || (Weekday == 0 && Seconds < Hm(17, 0));
+
+        if (ForexWeekend)
+        {
+            Result.Rows[ROW_FOREX] = Config.ShowWeekends ? BAND_WEEKEND : BAND_NONE;
+        }
+        else
+        {
+            if (InHours(Now.Sydney, Config.FxSydney))
+                Result.Lanes[LANE_FX_SYDNEY] = BAND_OPEN;
+            if (InHours(Now.Tokyo, Config.FxTokyo))
+                Result.Lanes[LANE_FX_TOKYO] = BAND_OPEN;
+            if (InHours(Now.London, Config.FxLondon))
+                Result.Lanes[LANE_FX_LONDON] = BAND_OPEN;
+            if (InHours(NewYork, Config.FxNewYork))
+                Result.Lanes[LANE_FX_NEW_YORK] = BAND_OPEN;
+        }
+
+        //----------------------------------------------------------------------
+        // CME Globex
+        //----------------------------------------------------------------------
+        const bool CmeWeekend = (Weekday == 5 && Seconds >= Config.CmeBreak.Start) || Weekday == 6
+            || (Weekday == 0 && Seconds < Config.CmeBreak.End);
+
+        if (CmeWeekend)
+            Result.Lanes[LANE_CME] = Config.ShowWeekends ? BAND_WEEKEND : BAND_NONE;
+        else if (IsCmeBreak(NewYork, Config))
+            Result.Lanes[LANE_CME] = BAND_BREAK;
+        else
+            Result.Lanes[LANE_CME] = BAND_OPEN;
+
+        for (int LaneIndex = 0; LaneIndex < LANE_COUNT; ++LaneIndex)
+        {
+            if (!Enabled[LaneIndex])
+                Result.Lanes[LaneIndex] = BAND_NONE;
+        }
+
+        return Result;
+    }
+
+    //--------------------------------------------------------------------------
+    // Bars
+    //--------------------------------------------------------------------------
+    // A bar is classified at its midpoint. Long bars that reach into the CME
+    // break are marked for it too.
+    template <class ClocksAtFunction>
+    Snapshot ClassifyBar(ClocksAtFunction& ClocksAt, Instant BarStart, int BarSeconds, const Settings& Config)
+    {
+        Snapshot Result = Classify(ClocksAt(BarStart + BarSeconds / 2), Config);
+
+        if (BarSeconds > 1800 && Result.Lanes[LANE_CME] == BAND_OPEN)
+        {
+            if (IsCmeBreak(ClocksAt(BarStart).NewYork, Config)
+                || IsCmeBreak(ClocksAt(BarStart + BarSeconds - 1).NewYork, Config))
+                Result.Lanes[LANE_CME] = BAND_BREAK;
+        }
+
+        return Result;
+    }
+
+    // No bars print while a market is closed, so a closure would leave no trace
+    // on a bar-based chart. The bar before the closure carries it instead.
+    // Probe is the middle of the gap after the bar, or the end of a live bar.
+    inline void MarkClosure(const Snapshot& AtProbe, Snapshot& Bar)
+    {
+        const Band Cme = AtProbe.Lanes[LANE_CME];
+        if (Cme == BAND_BREAK || Cme == BAND_HOLIDAY || Cme == BAND_WEEKEND)
+            Bar.Lanes[LANE_CME] = Cme;
+
+        for (int RowIndex = ROW_STOCKS; RowIndex <= ROW_FOREX; ++RowIndex)
+        {
+            if (AtProbe.Rows[RowIndex] == BAND_NONE)
+                continue;
+
+            Bar.Rows[RowIndex] = AtProbe.Rows[RowIndex];
+            for (int LaneIndex = 0; LaneIndex < LANE_COUNT; ++LaneIndex)
+            {
+                if (RowOfLane(LaneIndex) == RowIndex)
+                    Bar.Lanes[LaneIndex] = BAND_NONE;
+            }
+        }
+    }
+
+    // Gaps shorter than this are quiet markets, not closures
+    const int MIN_CLOSURE_GAP_SECONDS = 600;
+
+    template <class ClocksAtFunction>
+    void MarkGapAfterBar(ClocksAtFunction& ClocksAt, Instant BarEnd, Instant NextBarStart,
+        const Settings& Config, Snapshot& Bar)
+    {
+        if (NextBarStart - BarEnd < MIN_CLOSURE_GAP_SECONDS)
+            return;
+
+        MarkClosure(Classify(ClocksAt(BarEnd + (NextBarStart - BarEnd) / 2), Config), Bar);
+    }
+
+    template <class ClocksAtFunction>
+    void MarkClosureAtLiveBarEnd(ClocksAtFunction& ClocksAt, Instant BarEnd, const Settings& Config, Snapshot& Bar)
+    {
+        MarkClosure(Classify(ClocksAt(BarEnd), Config), Bar);
+    }
+
+    //--------------------------------------------------------------------------
+    // Looking ahead from now
+    //--------------------------------------------------------------------------
+    struct LaneOutlook
+    {
+        Band Now = BAND_NONE;
+        Band Next = BAND_NONE;
+        int ChangeIn = -1;  // seconds until the band changes, -1 past the horizon
+        int OpenIn = -1;    // seconds until the next regular session, 0 while open
+    };
+
+    struct Outlook
+    {
+        LaneOutlook Lanes[LANE_COUNT];
+    };
+
+    const int LOOKAHEAD_DAYS = 8;
+
+    // Walks forward in five-minute steps and settles each change to the minute.
+    // Sessions start and end on whole minutes, so that is exact.
+    template <class ClocksAtFunction>
+    Outlook LookAhead(ClocksAtFunction& ClocksAt, Instant Now, const Settings& Config)
+    {
+        Outlook Result;
+        const Snapshot Current = Classify(ClocksAt(Now), Config);
+
+        int Pending = 0;
+        bool ChangeFound[LANE_COUNT] = {};
+        bool OpenFound[LANE_COUNT] = {};
+        for (int LaneIndex = 0; LaneIndex < LANE_COUNT; ++LaneIndex)
+        {
+            LaneOutlook& Lane = Result.Lanes[LaneIndex];
+            Lane.Now = EffectiveBand(Current, LaneIndex);
+            if (!Config.LaneEnabled[LaneIndex])
+            {
+                ChangeFound[LaneIndex] = OpenFound[LaneIndex] = true;
+                continue;
+            }
+
+            if (Lane.Now == BAND_OPEN)
+            {
+                Lane.OpenIn = 0;
+                OpenFound[LaneIndex] = true;
+            }
+            Pending += 2 - (OpenFound[LaneIndex] ? 1 : 0);
+        }
+
+        auto Visit = [&](Instant When)
+        {
+            const Snapshot State = Classify(ClocksAt(When), Config);
+            for (int LaneIndex = 0; LaneIndex < LANE_COUNT; ++LaneIndex)
+            {
+                LaneOutlook& Lane = Result.Lanes[LaneIndex];
+                const Band Value = EffectiveBand(State, LaneIndex);
+                if (!ChangeFound[LaneIndex] && Value != Lane.Now)
+                {
+                    ChangeFound[LaneIndex] = true;
+                    Lane.ChangeIn = static_cast<int>(When - Now);
+                    Lane.Next = Value;
+                    --Pending;
+                }
+                if (!OpenFound[LaneIndex] && Value == BAND_OPEN)
+                {
+                    OpenFound[LaneIndex] = true;
+                    Lane.OpenIn = static_cast<int>(When - Now);
+                    --Pending;
+                }
+            }
+        };
+
+        const Instant FirstMinute = (Now / 60 + 1) * 60;
+        const Instant Horizon = Now + static_cast<Instant>(LOOKAHEAD_DAYS) * DAY_SECONDS;
+        Snapshot Previous = Current;
+        Instant PreviousTime = Now;
+
+        for (Instant When = FirstMinute; When <= Horizon && Pending > 0; When += 300)
+        {
+            const Snapshot State = Classify(ClocksAt(When), Config);
+
+            bool Changed = false;
+            for (int LaneIndex = 0; LaneIndex < LANE_COUNT && !Changed; ++LaneIndex)
+                Changed = EffectiveBand(State, LaneIndex) != EffectiveBand(Previous, LaneIndex);
+
+            if (Changed)
+            {
+                // Settle every minute since the last step, in order
+                for (Instant Minute = (PreviousTime / 60 + 1) * 60; Minute <= When; Minute += 60)
+                    Visit(Minute);
+            }
+
+            Previous = State;
+            PreviousTime = When;
+        }
+
+        return Result;
+    }
+
+    //--------------------------------------------------------------------------
+    // Text
+    //--------------------------------------------------------------------------
+    // "2d 4:05:09", "4:05:09" or "5:09"
+    inline void FormatDuration(int TotalSeconds, char* Buffer, int BufferSize)
+    {
+        if (TotalSeconds < 0)
+            TotalSeconds = 0;
+
+        const int Days = TotalSeconds / DAY_SECONDS;
+        const int Hours = (TotalSeconds % DAY_SECONDS) / 3600;
+        const int Minutes = (TotalSeconds % 3600) / 60;
+        const int Seconds = TotalSeconds % 60;
+
+        if (Days > 0)
+            snprintf(Buffer, BufferSize, "%dd %d:%02d:%02d", Days, Hours, Minutes, Seconds);
+        else if (Hours > 0)
+            snprintf(Buffer, BufferSize, "%d:%02d:%02d", Hours, Minutes, Seconds);
+        else
+            snprintf(Buffer, BufferSize, "%d:%02d", Minutes, Seconds);
+    }
+}
+
+#ifndef MARKET_SCHEDULE_CORE_ONLY
+
+//==============================================================================
+// Sierra Chart glue
+//==============================================================================
+namespace
+{
+    using namespace MarketSchedule;
+
+    // Seconds from the Sierra Chart epoch (1899-12-30) to 1970-01-01
+    const Instant SIERRA_EPOCH_OFFSET = 25569LL * DAY_SECONDS;
+
+    Instant ToInstant(const SCDateTime& DateTime)
+    {
+        return DateTime.GetSecondsSinceBaseDate() - SIERRA_EPOCH_OFFSET;
+    }
+
+    SCDateTime ToDateTime(Instant Value)
+    {
+        const Instant SinceBase = Value + SIERRA_EPOCH_OFFSET;
+        return SCDateTime(static_cast<int>(SinceBase / DAY_SECONDS), static_cast<int>(SinceBase % DAY_SECONDS));
+    }
+
+    const int CITY_COUNT = 6;
+    const TimeZonesEnum CITY_ZONES[CITY_COUNT] =
+        { TIMEZONE_NEW_YORK, TIMEZONE_LONDON, TIMEZONE_SYDNEY, TIMEZONE_TOKYO, TIMEZONE_HONG_KONG, TIMEZONE_NEW_DELHI };
+
+    // Converts chart time to each city's wall clock. An offset only changes at a
+    // clock change, so each chart day is measured at both ends and searched in
+    // 15-minute steps only when the two differ.
+    class CityClockCache
+    {
+    public:
+        Clocks At(SCStudyInterfaceRef sc, Instant ChartTime)
+        {
+            Clocks Result;
+            LocalTime* Targets[CITY_COUNT] =
+                { &Result.NewYork, &Result.London, &Result.Sydney, &Result.Tokyo, &Result.HongKong, &Result.India };
+
+            for (int City = 0; City < CITY_COUNT; ++City)
+                *Targets[City] = ToLocalTime(ChartTime + OffsetAt(sc, City, ChartTime));
+
+            return Result;
+        }
+
+        void Reset()
+        {
+            for (int City = 0; City < CITY_COUNT; ++City)
+                m_Days[City].Start = -1;
+        }
+
+    private:
+        struct DayOffsets
+        {
+            Instant Start = -1;
+            Instant SwitchAt = 0;
+            int Before = 0;
+            int After = 0;
+        };
+
+        static int Measure(SCStudyInterfaceRef sc, int City, Instant ChartTime)
+        {
+            const SCDateTime Local = sc.ConvertDateTimeFromChartTimeZone(ToDateTime(ChartTime), CITY_ZONES[City]);
+            return static_cast<int>(ToInstant(Local) - ChartTime);
+        }
+
+        int OffsetAt(SCStudyInterfaceRef sc, int City, Instant ChartTime)
+        {
+            const Instant DayStart = ChartTime - ((ChartTime % DAY_SECONDS) + DAY_SECONDS) % DAY_SECONDS;
+            DayOffsets& Day = m_Days[City];
+
+            if (Day.Start != DayStart)
+            {
+                Day.Start = DayStart;
+                Day.Before = Measure(sc, City, DayStart);
+                Day.After = Measure(sc, City, DayStart + DAY_SECONDS);
+                Day.SwitchAt = DayStart + DAY_SECONDS;
+
+                if (Day.Before != Day.After)
+                {
+                    Instant Low = DayStart;
+                    Instant High = DayStart + DAY_SECONDS;
+                    while (High - Low > 900)
+                    {
+                        const Instant Middle = Low + ((High - Low) / 1800) * 900;
+                        if (Measure(sc, City, Middle) == Day.Before)
+                            Low = Middle;
+                        else
+                            High = Middle;
+                    }
+                    Day.SwitchAt = High;
+                }
+            }
+
+            return ChartTime < Day.SwitchAt ? Day.Before : Day.After;
+        }
+
+        DayOffsets m_Days[CITY_COUNT];
+    };
+
+    //--------------------------------------------------------------------------
+    // Bands: each is a pair of fill-rectangle subgraphs, top then bottom
+    //--------------------------------------------------------------------------
+    enum Pair
+    {
+        PAIR_SYDNEY,
+        PAIR_TOKYO,
+        PAIR_TOKYO_LUNCH,
+        PAIR_HONG_KONG,
+        PAIR_HONG_KONG_LUNCH,
+        PAIR_INDIA,
+        PAIR_LONDON,
+        PAIR_NEW_YORK_EXTENDED,
+        PAIR_NEW_YORK,
+        PAIR_STOCKS_WEEKEND,
+        PAIR_FX_SYDNEY,
+        PAIR_FX_TOKYO,
+        PAIR_FX_LONDON,
+        PAIR_FX_NEW_YORK,
+        PAIR_FX_WEEKEND,
+        PAIR_CME_OPEN,
+        PAIR_CME_BREAK,
+        PAIR_CME_WEEKEND,
+        PAIR_COUNT
+    };
+
+    struct PairStyle
+    {
+        const char* Name;
+        COLORREF Color;
+    };
+
+    const COLORREF COLOR_SYDNEY = RGB(154, 108, 30);
+    const COLORREF COLOR_TOKYO = RGB(14, 118, 148);
+    const COLORREF COLOR_HONG_KONG = RGB(190, 18, 60);
+    const COLORREF COLOR_INDIA = RGB(194, 65, 12);
+    const COLORREF COLOR_LONDON = RGB(37, 84, 188);
+    const COLORREF COLOR_NEW_YORK = RGB(22, 134, 76);
+    const COLORREF COLOR_EXTENDED = RGB(17, 71, 49);
+    const COLORREF COLOR_CME = RGB(132, 62, 18);
+    const COLORREF COLOR_PAUSE = RGB(68, 80, 98);
+    const COLORREF COLOR_WEEKEND = RGB(34, 42, 60);
+
+    const PairStyle PAIR_STYLES[PAIR_COUNT] =
+    {
+        { "Sydney", COLOR_SYDNEY },
+        { "Tokyo", COLOR_TOKYO },
+        { "Tokyo Lunch", COLOR_PAUSE },
+        { "Hong Kong", COLOR_HONG_KONG },
+        { "Hong Kong Lunch", COLOR_PAUSE },
+        { "India", COLOR_INDIA },
+        { "London", COLOR_LONDON },
+        { "New York Pre and Post", COLOR_EXTENDED },
+        { "New York", COLOR_NEW_YORK },
+        { "Stocks Weekend", COLOR_WEEKEND },
+        { "FX Sydney", COLOR_SYDNEY },
+        { "FX Tokyo", COLOR_TOKYO },
+        { "FX London", COLOR_LONDON },
+        { "FX New York", COLOR_NEW_YORK },
+        { "FX Weekend", COLOR_WEEKEND },
+        { "CME Globex", COLOR_CME },
+        { "CME Break", COLOR_PAUSE },
+        { "CME Weekend", COLOR_WEEKEND },
+    };
+
+    // Label colors, brighter than the bands they name
+    const COLORREF LANE_TEXT_COLORS[LANE_COUNT] =
+    {
+        RGB(234, 179, 8), RGB(34, 211, 238), RGB(251, 113, 133), RGB(251, 146, 60), RGB(96, 165, 250),
+        RGB(52, 211, 153), RGB(234, 179, 8), RGB(34, 211, 238), RGB(96, 165, 250), RGB(52, 211, 153),
+        RGB(251, 146, 60)
+    };
+    const COLORREF MUTED_TEXT_COLOR = RGB(160, 174, 192);
+
+    int PairForLane(int LaneIndex, Band Value)
+    {
+        switch (LaneIndex)
+        {
+        case LANE_SYDNEY:
+            return Value == BAND_OPEN ? PAIR_SYDNEY : -1;
+        case LANE_TOKYO:
+            return Value == BAND_OPEN ? PAIR_TOKYO : Value == BAND_LUNCH ? PAIR_TOKYO_LUNCH : -1;
+        case LANE_HONG_KONG:
+            return Value == BAND_OPEN ? PAIR_HONG_KONG : Value == BAND_LUNCH ? PAIR_HONG_KONG_LUNCH : -1;
+        case LANE_INDIA:
+            return Value == BAND_OPEN ? PAIR_INDIA : -1;
+        case LANE_LONDON:
+            return Value == BAND_OPEN ? PAIR_LONDON : -1;
+        case LANE_NEW_YORK:
+            if (Value == BAND_OPEN)
+                return PAIR_NEW_YORK;
+            return (Value == BAND_PRE_MARKET || Value == BAND_POST_MARKET) ? PAIR_NEW_YORK_EXTENDED : -1;
+        case LANE_FX_SYDNEY:
+            return Value == BAND_OPEN ? PAIR_FX_SYDNEY : -1;
+        case LANE_FX_TOKYO:
+            return Value == BAND_OPEN ? PAIR_FX_TOKYO : -1;
+        case LANE_FX_LONDON:
+            return Value == BAND_OPEN ? PAIR_FX_LONDON : -1;
+        case LANE_FX_NEW_YORK:
+            return Value == BAND_OPEN ? PAIR_FX_NEW_YORK : -1;
+        case LANE_CME:
+            if (Value == BAND_OPEN)
+                return PAIR_CME_OPEN;
+            if (Value == BAND_BREAK)
+                return PAIR_CME_BREAK;
+            return Value == BAND_WEEKEND ? PAIR_CME_WEEKEND : -1;
+        }
+        return -1;
+    }
+
+    int PairForRow(int RowIndex, Band Value)
+    {
+        if (RowIndex == ROW_STOCKS)
+            return Value == BAND_WEEKEND ? PAIR_STOCKS_WEEKEND : -1;
+        if (RowIndex == ROW_FOREX)
+            return Value == BAND_WEEKEND ? PAIR_FX_WEEKEND : -1;
+        return -1;
+    }
+
+    //--------------------------------------------------------------------------
+    // Layout: rows from the top are stocks, forex and CME, one lane per market
+    //--------------------------------------------------------------------------
+    struct Layout
+    {
+        bool LaneVisible[LANE_COUNT] = {};
+        float LaneBottom[LANE_COUNT] = {};
+        float LaneTop[LANE_COUNT] = {};
+        bool RowVisible[ROW_COUNT] = {};
+        float RowBottom[ROW_COUNT] = {};
+        float RowTop[ROW_COUNT] = {};
+        float ScaleTop = 1.0f;
+    };
+
+    Layout BuildLayout(const bool RowEnabled[ROW_COUNT], const Settings& Config)
+    {
+        const float LANE_HEIGHT = 1.0f;
+        const float LANE_GAP = 0.18f;
+        const float ROW_GAP = 0.7f;
+
+        Layout Result;
+        float Y = 0.3f;
+
+        for (int RowIndex = ROW_COUNT - 1; RowIndex >= 0; --RowIndex)
+        {
+            bool Any = false;
+            for (int LaneIndex = LANE_COUNT - 1; LaneIndex >= 0; --LaneIndex)
+            {
+                if (RowOfLane(LaneIndex) != RowIndex || !RowEnabled[RowIndex] || !Config.LaneEnabled[LaneIndex])
+                    continue;
+
+                if (!Any)
+                    Result.RowBottom[RowIndex] = Y;
+
+                Any = true;
+                Result.LaneVisible[LaneIndex] = true;
+                Result.LaneBottom[LaneIndex] = Y;
+                Result.LaneTop[LaneIndex] = Y + LANE_HEIGHT;
+                Result.RowTop[RowIndex] = Y + LANE_HEIGHT;
+                Y += LANE_HEIGHT + LANE_GAP;
+            }
+
+            if (Any)
+            {
+                Result.RowVisible[RowIndex] = true;
+                Y += ROW_GAP - LANE_GAP;
+            }
+        }
+
+        Result.ScaleTop = Y > 1.0f ? Y - ROW_GAP + 0.5f : 1.0f;
+        return Result;
+    }
+
+    //--------------------------------------------------------------------------
+    // Text
+    //--------------------------------------------------------------------------
+    SCString Duration(int Seconds)
+    {
+        char Buffer[32];
+        FormatDuration(Seconds, Buffer, sizeof(Buffer));
+        return SCString(Buffer);
+    }
+
+    const char* BandWord(Band Value)
+    {
+        switch (Value)
+        {
+        case BAND_PRE_MARKET:
+            return "PRE";
+        case BAND_POST_MARKET:
+            return "POST";
+        case BAND_LUNCH:
+            return "LUNCH";
+        case BAND_BREAK:
+            return "BREAK";
+        case BAND_WEEKEND:
+            return "WEEKEND";
+        default:
+            return "";
+        }
+    }
+
+    // "LDN  1:17:53 left", "TKY  opens in 8:17:53", "NY  pre-market, opens in 2:10:00"
+    SCString LaneStatus(int LaneIndex, const LaneOutlook& Lane)
+    {
+        SCString Text = LaneShortName(LaneIndex);
+        Text += "  ";
+
+        if (Lane.Now == BAND_OPEN)
+        {
+            if (Lane.ChangeIn >= 0)
+            {
+                Text += Duration(Lane.ChangeIn);
+                Text += " left";
+            }
+            else
+                Text += "open";
+            return Text;
+        }
+
+        switch (Lane.Now)
+        {
+        case BAND_PRE_MARKET:
+            Text += "pre-market, ";
+            break;
+        case BAND_POST_MARKET:
+            Text += "post-market, ";
+            break;
+        case BAND_LUNCH:
+            Text += "lunch, ";
+            break;
+        case BAND_BREAK:
+            Text += "break, ";
+            break;
+        case BAND_WEEKEND:
+            Text += "weekend, ";
+            break;
+        default:
+            break;
+        }
+
+        if (Lane.OpenIn >= 0)
+        {
+            Text += "opens in ";
+            Text += Duration(Lane.OpenIn);
+        }
+        else
+            Text += "closed";
+
+        return Text;
+    }
+
+    struct ZoneLabel
+    {
+        TimeZonesEnum Zone;
+        const char* Label;
+    };
+
+    // Zones the clock can name on its own, checked in January and July
+    const ZoneLabel KNOWN_ZONES[] =
+    {
+        { TIMEZONE_NEW_YORK, "ET" }, { TIMEZONE_CHICAGO, "CT" }, { TIMEZONE_DENVER, "MT" },
+        { TIMEZONE_PHOENIX_ARIZONA, "MST" }, { TIMEZONE_LOS_ANGELES, "PT" }, { TIMEZONE_UTC, "UTC" },
+        { TIMEZONE_LONDON, "UK" }, { TIMEZONE_BRUSSELS, "CET" }, { TIMEZONE_NEW_DELHI, "IST" },
+        { TIMEZONE_HONG_KONG, "HKT" }, { TIMEZONE_TOKYO, "JST" }, { TIMEZONE_SYDNEY, "AET" },
+    };
+
+    int DetectChartZone(SCStudyInterfaceRef sc, int Year)
+    {
+        const int ZoneCount = sizeof(KNOWN_ZONES) / sizeof(KNOWN_ZONES[0]);
+        const SCDateTime Winter(static_cast<int>(DaysFromCivil(Year, 1, 15) + 25569), Hm(12, 0));
+        const SCDateTime Summer(static_cast<int>(DaysFromCivil(Year, 7, 15) + 25569), Hm(12, 0));
+
+        for (int Index = 0; Index < ZoneCount; ++Index)
+        {
+            if (sc.ConvertDateTimeFromChartTimeZone(Winter, KNOWN_ZONES[Index].Zone) == Winter
+                && sc.ConvertDateTimeFromChartTimeZone(Summer, KNOWN_ZONES[Index].Zone) == Summer)
+                return Index;
+        }
+        return -1;
+    }
+}
+
+//==============================================================================
+// Market Schedule study
 //==============================================================================
 SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
 {
     //--------------------------------------------------------------------------
-    // Subgraph References - Session Bands (using fill pairs: TOP then BOTTOM)
+    // Inputs
     //--------------------------------------------------------------------------
-    // Sydney Session (Y-level 1-2)
-    SCSubgraphRef Subgraph_SydneyTop = sc.Subgraph[0];
-    SCSubgraphRef Subgraph_SydneyBottom = sc.Subgraph[1];
+    SCInputRef Input_ShowStocks = sc.Input[0];
+    SCInputRef Input_ShowForex = sc.Input[1];
+    SCInputRef Input_ShowCme = sc.Input[2];
+    SCInputRef Input_ShowLaneLabels = sc.Input[3];
+    SCInputRef Input_ShowBandLabels = sc.Input[4];
+    SCInputRef Input_ShowClock = sc.Input[5];
+    SCInputRef Input_ClockLabel = sc.Input[6];
+    SCInputRef Input_ShowBarCountdown = sc.Input[7];
+    SCInputRef Input_ShowWeekends = sc.Input[8];
+    SCInputRef Input_ShowExtendedHours = sc.Input[9];
+    SCInputRef Input_ShowLunchBreaks = sc.Input[10];
 
-    // Tokyo Session (Y-level 2-3)
-    SCSubgraphRef Subgraph_TokyoTop = sc.Subgraph[2];
-    SCSubgraphRef Subgraph_TokyoBottom = sc.Subgraph[3];
+    // Inputs 11-21 switch each lane on or off, in lane order
+    const int LANE_INPUT_BASE = 11;
 
-    // London Session (Y-level 3-4)
-    SCSubgraphRef Subgraph_LondonTop = sc.Subgraph[4];
-    SCSubgraphRef Subgraph_LondonBottom = sc.Subgraph[5];
+    // Inputs 22-51 hold the hours, an open and a close for each window
+    enum HoursInput
+    {
+        HOURS_SYDNEY,
+        HOURS_TOKYO,
+        HOURS_TOKYO_LUNCH,
+        HOURS_HONG_KONG,
+        HOURS_HONG_KONG_LUNCH,
+        HOURS_INDIA,
+        HOURS_LONDON,
+        HOURS_NEW_YORK,
+        HOURS_PRE_MARKET,
+        HOURS_POST_MARKET,
+        HOURS_FX_SYDNEY,
+        HOURS_FX_TOKYO,
+        HOURS_FX_LONDON,
+        HOURS_FX_NEW_YORK,
+        HOURS_CME_BREAK,
+        HOURS_COUNT
+    };
+    const int HOURS_INPUT_BASE = 22;
 
-    // New York Session (Y-level 4-5)
-    SCSubgraphRef Subgraph_NewYorkTop = sc.Subgraph[6];
-    SCSubgraphRef Subgraph_NewYorkBottom = sc.Subgraph[7];
+    const Settings Defaults;
+    Hours Settings::* const HOURS_FIELDS[HOURS_COUNT] =
+    {
+        &Settings::Sydney, &Settings::Tokyo, &Settings::TokyoLunch, &Settings::HongKong,
+        &Settings::HongKongLunch, &Settings::India, &Settings::London, &Settings::NewYork,
+        &Settings::PreMarket, &Settings::PostMarket, &Settings::FxSydney, &Settings::FxTokyo,
+        &Settings::FxLondon, &Settings::FxNewYork, &Settings::CmeBreak
+    };
 
-    // Day Close (Y-level 8-9)
-    SCSubgraphRef Subgraph_DayCloseTop = sc.Subgraph[8];
-    SCSubgraphRef Subgraph_DayCloseBottom = sc.Subgraph[9];
-
-    // Post-Close (Y-level 7-8)
-    SCSubgraphRef Subgraph_PostCloseTop = sc.Subgraph[10];
-    SCSubgraphRef Subgraph_PostCloseBottom = sc.Subgraph[11];
-
-    // Maintenance (Y-level 6-7)
-    SCSubgraphRef Subgraph_MaintenanceTop = sc.Subgraph[12];
-    SCSubgraphRef Subgraph_MaintenanceBottom = sc.Subgraph[13];
-
-    //--------------------------------------------------------------------------
-    // Input References - Display Settings
-    //--------------------------------------------------------------------------
-    SCInputRef Input_ShowLabels = sc.Input[0];
-    SCInputRef Input_EnableClock = sc.Input[1];
-    SCInputRef Input_ClockTimezoneLabel = sc.Input[2];
-    // Inputs 3 and 4 are retired; their slots stay empty so saved settings keep their order
-    SCInputRef Input_EnableBarCountdown = sc.Input[5];
-
-    //--------------------------------------------------------------------------
-    // Input References - New York Session
-    //--------------------------------------------------------------------------
-    SCInputRef Input_EnableNewYorkSession = sc.Input[6];
-    SCInputRef Input_NewYorkStart = sc.Input[7];
-    SCInputRef Input_NewYorkEnd = sc.Input[8];
-    SCInputRef Input_NewYorkColor = sc.Input[9];
-
-    //--------------------------------------------------------------------------
-    // Input References - London Session
-    //--------------------------------------------------------------------------
-    SCInputRef Input_EnableLondonSession = sc.Input[10];
-    SCInputRef Input_LondonStart = sc.Input[11];
-    SCInputRef Input_LondonEnd = sc.Input[12];
-    SCInputRef Input_LondonColor = sc.Input[13];
-
-    //--------------------------------------------------------------------------
-    // Input References - Tokyo Session
-    //--------------------------------------------------------------------------
-    SCInputRef Input_EnableTokyoSession = sc.Input[14];
-    SCInputRef Input_TokyoStart = sc.Input[15];
-    SCInputRef Input_TokyoEnd = sc.Input[16];
-    SCInputRef Input_TokyoColor = sc.Input[17];
-
-    //--------------------------------------------------------------------------
-    // Input References - Sydney Session
-    //--------------------------------------------------------------------------
-    SCInputRef Input_EnableSydneySession = sc.Input[18];
-    SCInputRef Input_SydneyStart = sc.Input[19];
-    SCInputRef Input_SydneyEnd = sc.Input[20];
-    SCInputRef Input_SydneyColor = sc.Input[21];
-
-    //--------------------------------------------------------------------------
-    // Input References - CME Schedule
-    //--------------------------------------------------------------------------
-    SCInputRef Input_EnableCMESchedule = sc.Input[22];
-    SCInputRef Input_DayCloseStart = sc.Input[23];
-    SCInputRef Input_DayCloseEnd = sc.Input[24];
-    SCInputRef Input_PostCloseEnd = sc.Input[25];
-    SCInputRef Input_MaintenanceEnd = sc.Input[26];
-    SCInputRef Input_DayCloseColor = sc.Input[27];
-    SCInputRef Input_PostCloseColor = sc.Input[28];
-    SCInputRef Input_MaintenanceColor = sc.Input[29];
-
-    //--------------------------------------------------------------------------
-    // SetDefaults Block
-    //--------------------------------------------------------------------------
     if (sc.SetDefaults)
     {
         sc.GraphName = "Market Schedule";
         sc.StudyDescription =
-            "Displays trading sessions and market schedule information in a dedicated chart region. "
-            "Shows Sydney, Tokyo, London, and New York trading sessions as colored horizontal bands, "
-            "plus CME end-of-day windows (Day Close, Post-Close, Maintenance). "
-            "All times default to US Eastern Time (ET). "
-            "Set them to match the time zone of your chart. "
-            "Sessions that cross midnight (Sydney, Tokyo) are handled automatically. "
-            "Enable/disable individual sessions and CME schedule display via inputs.";
+            "Stock exchange, forex desk and CME Globex hours as bands under the price graph. "
+            "Each market follows its own local clock, so the bands stay right through every "
+            "clock change in any chart time zone. The region name is a live status line.";
 
-        sc.GraphRegion = 1;  // Separate region from main price chart
-        sc.AutoLoop = 1;     // Automatic bar-by-bar processing
+        sc.GraphRegion = 1;
+        sc.AutoLoop = 1;
+        sc.UpdateAlways = 1;
         sc.DrawZeros = false;
-        sc.UpdateAlways = 1; // Update continuously for real-time clock and timers
-
-        // Fixed scale for the session bands
+        sc.DisplayStudyInputValues = false;
         sc.ScaleRangeType = SCALE_USERDEFINED;
-        sc.ScaleRangeTop = 10.0f;
         sc.ScaleRangeBottom = 0.0f;
+        sc.ScaleRangeTop = 15.0f;
 
-        //----------------------------------------------------------------------
-        // Subgraph Configuration - Sydney Session
-        //----------------------------------------------------------------------
-        Subgraph_SydneyTop.Name = "Sydney Top";
-        Subgraph_SydneyTop.DrawStyle = DRAWSTYLE_FILL_RECTANGLE_TOP;
-        Subgraph_SydneyTop.PrimaryColor = RGB(255, 140, 90);  // Warm Coral/Sunset
-        Subgraph_SydneyTop.DrawZeros = false;
+        for (int PairIndex = 0; PairIndex < PAIR_COUNT; ++PairIndex)
+        {
+            SCSubgraphRef Top = sc.Subgraph[PairIndex * 2];
+            SCSubgraphRef Bottom = sc.Subgraph[PairIndex * 2 + 1];
 
-        Subgraph_SydneyBottom.Name = "Sydney Bottom";
-        Subgraph_SydneyBottom.DrawStyle = DRAWSTYLE_FILL_RECTANGLE_BOTTOM;
-        Subgraph_SydneyBottom.PrimaryColor = RGB(255, 140, 90);
-        Subgraph_SydneyBottom.DrawZeros = false;
+            Top.Name = PAIR_STYLES[PairIndex].Name;
+            Top.DrawStyle = DRAWSTYLE_FILL_RECTANGLE_TOP;
+            Top.PrimaryColor = PAIR_STYLES[PairIndex].Color;
+            Top.DrawZeros = false;
+            Top.LineLabel = 0;
 
-        //----------------------------------------------------------------------
-        // Subgraph Configuration - Tokyo Session
-        //----------------------------------------------------------------------
-        Subgraph_TokyoTop.Name = "Tokyo Top";
-        Subgraph_TokyoTop.DrawStyle = DRAWSTYLE_FILL_RECTANGLE_TOP;
-        Subgraph_TokyoTop.PrimaryColor = RGB(220, 80, 120);  // Cherry Blossom Pink
-        Subgraph_TokyoTop.DrawZeros = false;
+            Bottom.Name = SCString(PAIR_STYLES[PairIndex].Name) + " Bottom";
+            Bottom.DrawStyle = DRAWSTYLE_FILL_RECTANGLE_BOTTOM;
+            Bottom.PrimaryColor = PAIR_STYLES[PairIndex].Color;
+            Bottom.DrawZeros = false;
+            Bottom.LineLabel = 0;
+        }
 
-        Subgraph_TokyoBottom.Name = "Tokyo Bottom";
-        Subgraph_TokyoBottom.DrawStyle = DRAWSTYLE_FILL_RECTANGLE_BOTTOM;
-        Subgraph_TokyoBottom.PrimaryColor = RGB(220, 80, 120);
-        Subgraph_TokyoBottom.DrawZeros = false;
+        Input_ShowStocks.Name = "Show Stocks Row";
+        Input_ShowStocks.SetYesNo(true);
+        Input_ShowForex.Name = "Show Forex Row";
+        Input_ShowForex.SetYesNo(true);
+        Input_ShowCme.Name = "Show CME Row";
+        Input_ShowCme.SetYesNo(true);
 
-        //----------------------------------------------------------------------
-        // Subgraph Configuration - London Session
-        //----------------------------------------------------------------------
-        Subgraph_LondonTop.Name = "London Top";
-        Subgraph_LondonTop.DrawStyle = DRAWSTYLE_FILL_RECTANGLE_TOP;
-        Subgraph_LondonTop.PrimaryColor = RGB(70, 130, 180);  // Steel Blue
-        Subgraph_LondonTop.DrawZeros = false;
+        Input_ShowLaneLabels.Name = "Show Lane Labels";
+        Input_ShowLaneLabels.SetYesNo(true);
+        Input_ShowLaneLabels.SetDescription("Name each lane at the left edge with its countdown.");
 
-        Subgraph_LondonBottom.Name = "London Bottom";
-        Subgraph_LondonBottom.DrawStyle = DRAWSTYLE_FILL_RECTANGLE_BOTTOM;
-        Subgraph_LondonBottom.PrimaryColor = RGB(70, 130, 180);
-        Subgraph_LondonBottom.DrawZeros = false;
+        Input_ShowBandLabels.Name = "Show Band Labels";
+        Input_ShowBandLabels.SetYesNo(true);
+        Input_ShowBandLabels.SetDescription("Write PRE, POST, LUNCH, BREAK and WEEKEND inside bands wide enough to hold them.");
 
-        //----------------------------------------------------------------------
-        // Subgraph Configuration - New York Session
-        //----------------------------------------------------------------------
-        Subgraph_NewYorkTop.Name = "New York Top";
-        Subgraph_NewYorkTop.DrawStyle = DRAWSTYLE_FILL_RECTANGLE_TOP;
-        Subgraph_NewYorkTop.PrimaryColor = RGB(60, 140, 60);  // Wall Street Green
-        Subgraph_NewYorkTop.DrawZeros = false;
+        Input_ShowClock.Name = "Show Clock";
+        Input_ShowClock.SetYesNo(true);
 
-        Subgraph_NewYorkBottom.Name = "New York Bottom";
-        Subgraph_NewYorkBottom.DrawStyle = DRAWSTYLE_FILL_RECTANGLE_BOTTOM;
-        Subgraph_NewYorkBottom.PrimaryColor = RGB(60, 140, 60);
-        Subgraph_NewYorkBottom.DrawZeros = false;
+        Input_ClockLabel.Name = "Clock Time Zone Label";
+        Input_ClockLabel.SetString("Auto");
+        Input_ClockLabel.SetDescription("Auto names the chart's time zone when it is a common one. Any other text is shown as is.");
 
-        //----------------------------------------------------------------------
-        // Subgraph Configuration - Day Close
-        //----------------------------------------------------------------------
-        Subgraph_DayCloseTop.Name = "Day Close Top";
-        Subgraph_DayCloseTop.DrawStyle = DRAWSTYLE_FILL_RECTANGLE_TOP;
-        Subgraph_DayCloseTop.PrimaryColor = RGB(255, 180, 0);  // Warning Amber
-        Subgraph_DayCloseTop.DrawZeros = false;
+        Input_ShowBarCountdown.Name = "Show Bar Countdown";
+        Input_ShowBarCountdown.SetYesNo(true);
 
-        Subgraph_DayCloseBottom.Name = "Day Close Bottom";
-        Subgraph_DayCloseBottom.DrawStyle = DRAWSTYLE_FILL_RECTANGLE_BOTTOM;
-        Subgraph_DayCloseBottom.PrimaryColor = RGB(255, 180, 0);
-        Subgraph_DayCloseBottom.DrawZeros = false;
+        Input_ShowWeekends.Name = "Show Weekends";
+        Input_ShowWeekends.SetYesNo(true);
 
-        //----------------------------------------------------------------------
-        // Subgraph Configuration - Post-Close
-        //----------------------------------------------------------------------
-        Subgraph_PostCloseTop.Name = "Post-Close Top";
-        Subgraph_PostCloseTop.DrawStyle = DRAWSTYLE_FILL_RECTANGLE_TOP;
-        Subgraph_PostCloseTop.PrimaryColor = RGB(200, 120, 50);  // Bronze
-        Subgraph_PostCloseTop.DrawZeros = false;
+        Input_ShowExtendedHours.Name = "Show US Pre and Post Market";
+        Input_ShowExtendedHours.SetYesNo(true);
 
-        Subgraph_PostCloseBottom.Name = "Post-Close Bottom";
-        Subgraph_PostCloseBottom.DrawStyle = DRAWSTYLE_FILL_RECTANGLE_BOTTOM;
-        Subgraph_PostCloseBottom.PrimaryColor = RGB(200, 120, 50);
-        Subgraph_PostCloseBottom.DrawZeros = false;
+        Input_ShowLunchBreaks.Name = "Show Tokyo and Hong Kong Lunch";
+        Input_ShowLunchBreaks.SetYesNo(true);
 
-        //----------------------------------------------------------------------
-        // Subgraph Configuration - Maintenance
-        //----------------------------------------------------------------------
-        Subgraph_MaintenanceTop.Name = "Maintenance Top";
-        Subgraph_MaintenanceTop.DrawStyle = DRAWSTYLE_FILL_RECTANGLE_TOP;
-        Subgraph_MaintenanceTop.PrimaryColor = RGB(60, 60, 80);  // Dark Slate Blue
-        Subgraph_MaintenanceTop.DrawZeros = false;
+        static const char* const LANE_INPUT_NAMES[LANE_COUNT] =
+        {
+            "Stocks: Sydney (ASX)", "Stocks: Tokyo (TSE)", "Stocks: Hong Kong (HKEX)", "Stocks: India (NSE)",
+            "Stocks: London (LSE)", "Stocks: New York (NYSE)", "Forex: Sydney", "Forex: Tokyo",
+            "Forex: London", "Forex: New York", "CME: Globex"
+        };
+        for (int LaneIndex = 0; LaneIndex < LANE_COUNT; ++LaneIndex)
+        {
+            sc.Input[LANE_INPUT_BASE + LaneIndex].Name = LANE_INPUT_NAMES[LaneIndex];
+            sc.Input[LANE_INPUT_BASE + LaneIndex].SetYesNo(true);
+        }
 
-        Subgraph_MaintenanceBottom.Name = "Maintenance Bottom";
-        Subgraph_MaintenanceBottom.DrawStyle = DRAWSTYLE_FILL_RECTANGLE_BOTTOM;
-        Subgraph_MaintenanceBottom.PrimaryColor = RGB(60, 60, 80);
-        Subgraph_MaintenanceBottom.DrawZeros = false;
+        static const char* const HOURS_NAMES[HOURS_COUNT] =
+        {
+            "Sydney (ASX), Sydney Time", "Tokyo (TSE), Tokyo Time", "Tokyo Lunch, Tokyo Time",
+            "Hong Kong (HKEX), Hong Kong Time", "Hong Kong Lunch, Hong Kong Time", "India (NSE), India Time",
+            "London (LSE), London Time", "New York (NYSE), New York Time", "US Pre-Market, New York Time",
+            "US Post-Market, New York Time", "Forex Sydney, Sydney Time", "Forex Tokyo, Tokyo Time",
+            "Forex London, London Time", "Forex New York, New York Time", "CME Break, New York Time"
+        };
+        for (int HoursIndex = 0; HoursIndex < HOURS_COUNT; ++HoursIndex)
+        {
+            const Hours& Window = Defaults.*HOURS_FIELDS[HoursIndex];
+            SCInputRef Open = sc.Input[HOURS_INPUT_BASE + HoursIndex * 2];
+            SCInputRef Close = sc.Input[HOURS_INPUT_BASE + HoursIndex * 2 + 1];
 
-        //----------------------------------------------------------------------
-        // Display Settings
-        //----------------------------------------------------------------------
-        Input_ShowLabels.Name = "Show Session Labels";
-        Input_ShowLabels.SetYesNo(true);
-        Input_ShowLabels.SetDescription("Display a label with a countdown at the left edge of each band.");
-
-        Input_EnableClock.Name = "Enable Clock Display";
-        Input_EnableClock.SetYesNo(true);
-        Input_EnableClock.SetDescription("Show a real-time clock in the header.");
-
-        Input_ClockTimezoneLabel.Name = "  Clock Timezone Label";
-        Input_ClockTimezoneLabel.SetString("ET");
-        Input_ClockTimezoneLabel.SetDescription("Timezone abbreviation to display (e.g., ET, CT, MT, PT, UTC).");
-
-        Input_EnableBarCountdown.Name = "Enable Bar Countdown";
-        Input_EnableBarCountdown.SetYesNo(true);
-        Input_EnableBarCountdown.SetDescription("Show countdown to bar close at the end of the header.");
-
-        //----------------------------------------------------------------------
-        // New York Session
-        //----------------------------------------------------------------------
-        Input_EnableNewYorkSession.Name = "== New York Session ==";
-        Input_EnableNewYorkSession.SetYesNo(true);
-        Input_EnableNewYorkSession.SetDescription("Show New York (North American) session band.");
-
-        Input_NewYorkStart.Name = "  New York Start";
-        Input_NewYorkStart.SetTime(HMS_TIME(8, 0, 0));  // 8:00 AM ET
-        Input_NewYorkStart.SetDescription("New York session start. Default: 8:00 AM ET.");
-
-        Input_NewYorkEnd.Name = "  New York End";
-        Input_NewYorkEnd.SetTime(HMS_TIME(17, 0, 0));  // 5:00 PM ET
-        Input_NewYorkEnd.SetDescription("New York session end. Default: 5:00 PM ET.");
-
-        Input_NewYorkColor.Name = "  New York Color";
-        Input_NewYorkColor.SetColor(RGB(60, 140, 60));  // Wall Street Green
-        Input_NewYorkColor.SetDescription("Color for New York session band. Default: Wall Street green.");
-
-        //----------------------------------------------------------------------
-        // London Session
-        //----------------------------------------------------------------------
-        Input_EnableLondonSession.Name = "== London Session ==";
-        Input_EnableLondonSession.SetYesNo(true);
-        Input_EnableLondonSession.SetDescription("Show London (European) session band.");
-
-        Input_LondonStart.Name = "  London Start";
-        Input_LondonStart.SetTime(HMS_TIME(3, 0, 0));  // 3:00 AM ET
-        Input_LondonStart.SetDescription("London session start. Default: 3:00 AM ET.");
-
-        Input_LondonEnd.Name = "  London End";
-        Input_LondonEnd.SetTime(HMS_TIME(12, 0, 0));  // 12:00 PM ET
-        Input_LondonEnd.SetDescription("London session end. Default: 12:00 PM ET.");
-
-        Input_LondonColor.Name = "  London Color";
-        Input_LondonColor.SetColor(RGB(70, 130, 180));  // Steel Blue
-        Input_LondonColor.SetDescription("Color for London session band. Default: Steel blue.");
-
-        //----------------------------------------------------------------------
-        // Tokyo Session
-        //----------------------------------------------------------------------
-        Input_EnableTokyoSession.Name = "== Tokyo Session ==";
-        Input_EnableTokyoSession.SetYesNo(true);
-        Input_EnableTokyoSession.SetDescription("Show Tokyo (Asian) session band.");
-
-        Input_TokyoStart.Name = "  Tokyo Start";
-        Input_TokyoStart.SetTime(HMS_TIME(19, 0, 0));  // 7:00 PM ET
-        Input_TokyoStart.SetDescription("Tokyo session start. Default: 7:00 PM ET. Crosses midnight.");
-
-        Input_TokyoEnd.Name = "  Tokyo End";
-        Input_TokyoEnd.SetTime(HMS_TIME(4, 0, 0));  // 4:00 AM ET
-        Input_TokyoEnd.SetDescription("Tokyo session end. Default: 4:00 AM ET.");
-
-        Input_TokyoColor.Name = "  Tokyo Color";
-        Input_TokyoColor.SetColor(RGB(220, 80, 120));  // Cherry Blossom Pink
-        Input_TokyoColor.SetDescription("Color for Tokyo session band. Default: Cherry blossom pink.");
-
-        //----------------------------------------------------------------------
-        // Sydney Session
-        //----------------------------------------------------------------------
-        Input_EnableSydneySession.Name = "== Sydney Session ==";
-        Input_EnableSydneySession.SetYesNo(true);
-        Input_EnableSydneySession.SetDescription("Show Sydney session band.");
-
-        Input_SydneyStart.Name = "  Sydney Start";
-        Input_SydneyStart.SetTime(HMS_TIME(17, 0, 0));  // 5:00 PM ET
-        Input_SydneyStart.SetDescription("Sydney session start. Default: 5:00 PM ET. Crosses midnight to end time.");
-
-        Input_SydneyEnd.Name = "  Sydney End";
-        Input_SydneyEnd.SetTime(HMS_TIME(2, 0, 0));  // 2:00 AM ET
-        Input_SydneyEnd.SetDescription("Sydney session end. Default: 2:00 AM ET.");
-
-        Input_SydneyColor.Name = "  Sydney Color";
-        Input_SydneyColor.SetColor(RGB(255, 140, 90));  // Warm Coral/Sunset
-        Input_SydneyColor.SetDescription("Color for Sydney session band. Default: Warm coral.");
-
-        //----------------------------------------------------------------------
-        // CME Schedule
-        //----------------------------------------------------------------------
-        Input_EnableCMESchedule.Name = "== CME Schedule ==";
-        Input_EnableCMESchedule.SetYesNo(true);
-        Input_EnableCMESchedule.SetDescription("Show CME end-of-day windows: Day Close, Post-Close, and Maintenance.");
-
-        Input_DayCloseStart.Name = "  Day Close Start";
-        Input_DayCloseStart.SetTime(HMS_TIME(16, 15, 0));  // 4:15 PM ET
-        Input_DayCloseStart.SetDescription("Day Close start, at the end of the conventional equity index day session. Default: 4:15 PM ET (CME: 3:15 PM CT).");
-
-        Input_DayCloseEnd.Name = "  Day Close End / Post-Close Start";
-        Input_DayCloseEnd.SetTime(HMS_TIME(16, 30, 0));  // 4:30 PM ET
-        Input_DayCloseEnd.SetDescription("Day Close end, Post-Close start. Default: 4:30 PM ET (CME: 3:30 PM CT).");
-
-        Input_PostCloseEnd.Name = "  Post-Close End / Maintenance Start";
-        Input_PostCloseEnd.SetTime(HMS_TIME(17, 0, 0));  // 5:00 PM ET
-        Input_PostCloseEnd.SetDescription("Post-Close end, daily maintenance start. Default: 5:00 PM ET (CME: 4:00 PM CT).");
-
-        Input_MaintenanceEnd.Name = "  Maintenance End";
-        Input_MaintenanceEnd.SetTime(HMS_TIME(18, 0, 0));  // 6:00 PM ET
-        Input_MaintenanceEnd.SetDescription("Maintenance end, market reopens. Default: 6:00 PM ET (CME: 5:00 PM CT).");
-
-        Input_DayCloseColor.Name = "  Day Close Color";
-        Input_DayCloseColor.SetColor(RGB(255, 180, 0));  // Amber/Warning Yellow
-        Input_DayCloseColor.SetDescription("Color for Day Close band. Default: Amber.");
-
-        Input_PostCloseColor.Name = "  Post-Close Color";
-        Input_PostCloseColor.SetColor(RGB(200, 120, 50));  // Muted Orange/Bronze
-        Input_PostCloseColor.SetDescription("Color for Post-Close band. Default: Bronze.");
-
-        Input_MaintenanceColor.Name = "  Maintenance Color";
-        Input_MaintenanceColor.SetColor(RGB(60, 60, 80));  // Dark Slate Blue
-        Input_MaintenanceColor.SetDescription("Color for Maintenance band. Default: Dark slate.");
+            Open.Name.Format("%s: Start", HOURS_NAMES[HoursIndex]);
+            Open.SetTime(Window.Start);
+            Close.Name.Format("%s: End", HOURS_NAMES[HoursIndex]);
+            Close.SetTime(Window.End);
+        }
 
         return;
     }
 
     //--------------------------------------------------------------------------
-    // Early Exit if No Data
+    // Settings and per-chart state
     //--------------------------------------------------------------------------
-    if (sc.ArraySize == 0)
+    Settings Config;
+    for (int LaneIndex = 0; LaneIndex < LANE_COUNT; ++LaneIndex)
+        Config.LaneEnabled[LaneIndex] = sc.Input[LANE_INPUT_BASE + LaneIndex].GetYesNo() != 0;
+    for (int HoursIndex = 0; HoursIndex < HOURS_COUNT; ++HoursIndex)
+    {
+        Hours& Window = Config.*HOURS_FIELDS[HoursIndex];
+        Window.Start = sc.Input[HOURS_INPUT_BASE + HoursIndex * 2].GetTime();
+        Window.End = sc.Input[HOURS_INPUT_BASE + HoursIndex * 2 + 1].GetTime();
+    }
+    Config.ShowExtendedHours = Input_ShowExtendedHours.GetYesNo() != 0;
+    Config.ShowLunchBreaks = Input_ShowLunchBreaks.GetYesNo() != 0;
+    Config.ShowWeekends = Input_ShowWeekends.GetYesNo() != 0;
+
+    const bool RowEnabled[ROW_COUNT] =
+        { Input_ShowStocks.GetYesNo() != 0, Input_ShowForex.GetYesNo() != 0, Input_ShowCme.GetYesNo() != 0 };
+
+    // A lane in a hidden row is not classified at all
+    for (int LaneIndex = 0; LaneIndex < LANE_COUNT; ++LaneIndex)
+    {
+        if (!RowEnabled[RowOfLane(LaneIndex)])
+            Config.LaneEnabled[LaneIndex] = false;
+    }
+
+    const Layout Lanes = BuildLayout(RowEnabled, Config);
+
+    CityClockCache*& Cache = reinterpret_cast<CityClockCache*&>(sc.GetPersistentPointer(1));
+    if (sc.LastCallToFunction)
+    {
+        delete Cache;
+        Cache = nullptr;
+        return;
+    }
+    if (Cache == nullptr)
+        Cache = new CityClockCache;
+
+    int& ChartZoneIndex = sc.GetPersistentInt(1);
+    int& BandLabelCount = sc.GetPersistentInt(2);
+
+    if (sc.Index == 0)
+    {
+        Cache->Reset();
+        sc.ScaleRangeTop = Lanes.ScaleTop;
+        sc.ScaleRangeBottom = 0.0f;
+        ChartZoneIndex = DetectChartZone(sc, sc.BaseDateTimeIn[sc.ArraySize - 1].GetYear());
+        BandLabelCount = 0;
+    }
+
+    auto ClocksAt = [&](Instant ChartTime) { return Cache->At(sc, ChartTime); };
+
+    //--------------------------------------------------------------------------
+    // Bar length in seconds for time-based bars, 0 for tick, volume, range and daily bars
+    //--------------------------------------------------------------------------
+    n_ACSIL::s_BarPeriod BarPeriod;
+    sc.GetBarPeriodParameters(BarPeriod);
+    const int SecondsPerBar = (BarPeriod.ChartDataType == INTRADAY_DATA
+        && BarPeriod.IntradayChartBarPeriodType == IBPT_DAYS_MINS_SECS)
+        ? BarPeriod.IntradayChartBarPeriodParameter1 : 0;
+
+    //--------------------------------------------------------------------------
+    // Classify the bar and draw its bands
+    //--------------------------------------------------------------------------
+    SCFloatArrayRef StoredBands = sc.Subgraph[0].Arrays[0];
+    (void)StoredBands;
+
+    auto ClassifyIndex = [&](int Index) -> Snapshot
+    {
+        const Instant BarStart = ToInstant(sc.BaseDateTimeIn[Index]);
+        Snapshot State = ClassifyBar(ClocksAt, BarStart, SecondsPerBar, Config);
+        const Instant BarEnd = BarStart + SecondsPerBar;
+
+        if (Index + 1 < sc.ArraySize)
+            MarkGapAfterBar(ClocksAt, BarEnd, ToInstant(sc.BaseDateTimeIn[Index + 1]), Config, State);
+        else if (SecondsPerBar > 0)
+            MarkClosureAtLiveBarEnd(ClocksAt, BarEnd, Config, State);
+
+        return State;
+    };
+
+    auto DrawBar = [&](int Index, const Snapshot& State)
+    {
+        for (int SubgraphIndex = 0; SubgraphIndex < PAIR_COUNT * 2; ++SubgraphIndex)
+            sc.Subgraph[SubgraphIndex][Index] = 0.0f;
+
+        for (int LaneIndex = 0; LaneIndex < LANE_COUNT; ++LaneIndex)
+        {
+            sc.Subgraph[LaneIndex / MAX_SUBGRAPH_EXTRA_ARRAYS].Arrays[LaneIndex % MAX_SUBGRAPH_EXTRA_ARRAYS][Index] =
+                static_cast<float>(State.Lanes[LaneIndex]);
+
+            const int PairIndex = PairForLane(LaneIndex, State.Lanes[LaneIndex]);
+            if (PairIndex < 0 || !Lanes.LaneVisible[LaneIndex])
+                continue;
+
+            sc.Subgraph[PairIndex * 2][Index] = Lanes.LaneTop[LaneIndex];
+            sc.Subgraph[PairIndex * 2 + 1][Index] = Lanes.LaneBottom[LaneIndex];
+        }
+
+        for (int RowIndex = 0; RowIndex < ROW_COUNT; ++RowIndex)
+        {
+            sc.Subgraph[1].Arrays[RowIndex][Index] = static_cast<float>(State.Rows[RowIndex]);
+
+            const int PairIndex = PairForRow(RowIndex, State.Rows[RowIndex]);
+            if (PairIndex < 0 || !Lanes.RowVisible[RowIndex])
+                continue;
+
+            sc.Subgraph[PairIndex * 2][Index] = Lanes.RowTop[RowIndex];
+            sc.Subgraph[PairIndex * 2 + 1][Index] = Lanes.RowBottom[RowIndex];
+        }
+    };
+
+    DrawBar(sc.Index, ClassifyIndex(sc.Index));
+
+    // A new bar settles the closure mark on the bar before it
+    if (sc.Index > 0 && sc.Index == sc.UpdateStartIndex && !sc.IsFullRecalculation)
+        DrawBar(sc.Index - 1, ClassifyIndex(sc.Index - 1));
+
+    if (sc.Index != sc.ArraySize - 1)
         return;
 
     //--------------------------------------------------------------------------
-    // Update Subgraph Colors from Inputs (allows runtime color changes)
+    // Now: replay time during bar replay, otherwise the system clock converted
+    // from UTC, because bar times are in the chart's time zone
     //--------------------------------------------------------------------------
-    Subgraph_SydneyTop.PrimaryColor = Input_SydneyColor.GetColor();
-    Subgraph_SydneyBottom.PrimaryColor = Input_SydneyColor.GetColor();
-    Subgraph_TokyoTop.PrimaryColor = Input_TokyoColor.GetColor();
-    Subgraph_TokyoBottom.PrimaryColor = Input_TokyoColor.GetColor();
-    Subgraph_LondonTop.PrimaryColor = Input_LondonColor.GetColor();
-    Subgraph_LondonBottom.PrimaryColor = Input_LondonColor.GetColor();
-    Subgraph_NewYorkTop.PrimaryColor = Input_NewYorkColor.GetColor();
-    Subgraph_NewYorkBottom.PrimaryColor = Input_NewYorkColor.GetColor();
-    Subgraph_DayCloseTop.PrimaryColor = Input_DayCloseColor.GetColor();
-    Subgraph_DayCloseBottom.PrimaryColor = Input_DayCloseColor.GetColor();
-    Subgraph_PostCloseTop.PrimaryColor = Input_PostCloseColor.GetColor();
-    Subgraph_PostCloseBottom.PrimaryColor = Input_PostCloseColor.GetColor();
-    Subgraph_MaintenanceTop.PrimaryColor = Input_MaintenanceColor.GetColor();
-    Subgraph_MaintenanceBottom.PrimaryColor = Input_MaintenanceColor.GetColor();
-
-    //--------------------------------------------------------------------------
-    // Read Session Times from Inputs
-    //--------------------------------------------------------------------------
-    int SydneyStart = Input_SydneyStart.GetTime();
-    int SydneyEnd = Input_SydneyEnd.GetTime();
-    int TokyoStart = Input_TokyoStart.GetTime();
-    int TokyoEnd = Input_TokyoEnd.GetTime();
-    int LondonStart = Input_LondonStart.GetTime();
-    int LondonEnd = Input_LondonEnd.GetTime();
-    int NewYorkStart = Input_NewYorkStart.GetTime();
-    int NewYorkEnd = Input_NewYorkEnd.GetTime();
-
-    // CME Schedule times
-    int DayCloseStart = Input_DayCloseStart.GetTime();
-    int DayCloseEnd = Input_DayCloseEnd.GetTime();
-    int PostCloseEnd = Input_PostCloseEnd.GetTime();
-    int MaintenanceEnd = Input_MaintenanceEnd.GetTime();
-
-    //--------------------------------------------------------------------------
-    // Helper Lambda: Check if time is within a session (handles midnight crossing)
-    //--------------------------------------------------------------------------
-    auto IsWithinSession = [](int BarTime, int SessionStart, int SessionEnd) -> bool
+    SCDateTime NowDateTime;
+    if (sc.IsReplayRunning())
+        NowDateTime = sc.CurrentDateTimeForReplay;
+    else
     {
-        if (SessionStart > SessionEnd)
-        {
-            // Session crosses midnight (e.g., 5PM to 2AM)
-            return (BarTime >= SessionStart || BarTime < SessionEnd);
-        }
-        else
-        {
-            // Normal session (e.g., 6AM to 3PM)
-            return (BarTime >= SessionStart && BarTime < SessionEnd);
-        }
-    };
-
-    //--------------------------------------------------------------------------
-    // Helper Lambda: Format time in seconds to "HH:MM" military time format
-    //--------------------------------------------------------------------------
-    auto FormatTimeOfDay = [](int TimeInSeconds) -> SCString
-    {
-        int Hours = TimeInSeconds / 3600;
-        int Minutes = (TimeInSeconds % 3600) / 60;
-
-        SCString Result;
-        Result.Format("%02d:%02d", Hours, Minutes);
-        return Result;
-    };
-
-    //--------------------------------------------------------------------------
-    // Helper Lambdas: Countdowns in seconds, wrapping past midnight
-    //--------------------------------------------------------------------------
-    auto GetSecondsUntilEnd = [](int Now, int SessionEnd) -> int
-    {
-        return (SessionEnd > Now) ? SessionEnd - Now : (86400 - Now) + SessionEnd;
-    };
-
-    auto GetSecondsUntilStart = [](int Now, int SessionStart) -> int
-    {
-        return (SessionStart > Now) ? SessionStart - Now : (86400 - Now) + SessionStart;
-    };
-
-    //--------------------------------------------------------------------------
-    // Helper Lambda: Format a duration as H:MM:SS or M:SS
-    //--------------------------------------------------------------------------
-    auto FormatDuration = [](int Seconds) -> SCString
-    {
-        int Hours = Seconds / 3600;
-        int Minutes = (Seconds % 3600) / 60;
-        int Secs = Seconds % 60;
-
-        SCString Result;
-        if (Hours > 0)
-            Result.Format("%d:%02d:%02d", Hours, Minutes, Secs);
-        else
-            Result.Format("%d:%02d", Minutes, Secs);
-        return Result;
-    };
-
-    //--------------------------------------------------------------------------
-    // Helper Lambda: Current date-time in the chart's time zone
-    // Bar times are in the chart's time zone, but sc.CurrentSystemDateTime uses the
-    // Global Settings time zone, so build "now" from UTC instead. Replay time is
-    // already in the chart's time zone.
-    //--------------------------------------------------------------------------
-    auto GetNowInChartTimeZone = [&sc]() -> SCDateTime
-    {
-        if (sc.IsReplayRunning())
-            return sc.CurrentDateTimeForReplay;
-
         SCDateTime NowUTC;
         NowUTC.SetFromUNIXTimeInSeconds(time(nullptr));
-        return sc.ConvertDateTimeUTCToChartTimeZone(NowUTC);
+        NowDateTime = sc.ConvertDateTimeUTCToChartTimeZone(NowUTC);
+    }
+    const Instant Now = ToInstant(NowDateTime);
+
+    CityClockCache LookAheadCache;
+    auto LookAheadClocks = [&](Instant ChartTime) { return LookAheadCache.At(sc, ChartTime); };
+    const Outlook Ahead = LookAhead(LookAheadClocks, Now, Config);
+
+    //--------------------------------------------------------------------------
+    // Status line in the region name
+    //--------------------------------------------------------------------------
+    SCString Header = "Market Schedule";
+    if (sc.IsReplayRunning())
+        Header += " [REPLAY]";
+
+    if (Input_ShowClock.GetYesNo())
+    {
+        const int Seconds = NowDateTime.GetTimeInSeconds();
+        const int Hour = Seconds / 3600;
+        const int Minute = (Seconds % 3600) / 60;
+        const int Second = Seconds % 60;
+        const int Hour12 = Hour % 12 == 0 ? 12 : Hour % 12;
+
+        SCString Label = Input_ClockLabel.GetString();
+        if (Label.CompareNoCase("Auto") == 0)
+            Label = ChartZoneIndex >= 0 ? KNOWN_ZONES[ChartZoneIndex].Label : "";
+
+        SCString Clock;
+        Clock.Format(" | %02d:%02d:%02d%s%s (%d:%02d:%02d %s)", Hour, Minute, Second,
+            Label.GetLength() > 0 ? " " : "", Label.GetChars(), Hour12, Minute, Second, Hour < 12 ? "AM" : "PM");
+        Header += Clock;
+    }
+
+    if (RowEnabled[ROW_STOCKS])
+    {
+        SCString Open;
+        int NextLane = -1;
+        for (int LaneIndex = LANE_SYDNEY; LaneIndex <= LANE_NEW_YORK; ++LaneIndex)
+        {
+            const LaneOutlook& Lane = Ahead.Lanes[LaneIndex];
+            if (!Config.LaneEnabled[LaneIndex])
+                continue;
+
+            if (Lane.Now == BAND_OPEN)
+            {
+                Open += Open.GetLength() > 0 ? ", " : "";
+                Open += LaneShortName(LaneIndex);
+                if (Lane.ChangeIn >= 0)
+                {
+                    Open += " ";
+                    Open += Duration(Lane.ChangeIn);
+                }
+            }
+            else if (Lane.OpenIn > 0 && (NextLane < 0 || Lane.OpenIn < Ahead.Lanes[NextLane].OpenIn))
+                NextLane = LaneIndex;
+        }
+
+        Header += " | Open: ";
+        Header += Open.GetLength() > 0 ? Open : SCString("none");
+        if (NextLane >= 0)
+        {
+            Header += " | Next: ";
+            Header += LaneShortName(NextLane);
+            Header += " in ";
+            Header += Duration(Ahead.Lanes[NextLane].OpenIn);
+        }
+    }
+
+    if (RowEnabled[ROW_FOREX])
+    {
+        SCString Desks;
+        for (int LaneIndex = LANE_FX_SYDNEY; LaneIndex <= LANE_FX_NEW_YORK; ++LaneIndex)
+        {
+            if (Config.LaneEnabled[LaneIndex] && Ahead.Lanes[LaneIndex].Now == BAND_OPEN)
+            {
+                Desks += Desks.GetLength() > 0 ? "+" : "";
+                Desks += LaneShortName(LaneIndex);
+            }
+        }
+        Header += " | FX: ";
+        Header += Desks.GetLength() > 0 ? Desks : SCString("closed");
+    }
+
+    if (RowEnabled[ROW_CME] && Config.LaneEnabled[LANE_CME])
+    {
+        Header += " | CME: ";
+        const LaneOutlook& Cme = Ahead.Lanes[LANE_CME];
+        if (Cme.Now == BAND_OPEN)
+        {
+            Header += "open";
+            if (Cme.ChangeIn >= 0)
+            {
+                Header += Cme.Next == BAND_BREAK ? ", break in " : ", closes in ";
+                Header += Duration(Cme.ChangeIn);
+            }
+        }
+        else
+        {
+            Header += Cme.Now == BAND_BREAK ? "break" : "closed";
+            if (Cme.OpenIn > 0)
+            {
+                Header += ", opens in ";
+                Header += Duration(Cme.OpenIn);
+            }
+        }
+    }
+
+    if (Input_ShowBarCountdown.GetYesNo() && SecondsPerBar > 0)
+    {
+        int Remaining = static_cast<int>(ToInstant(sc.BaseDateTimeIn[sc.ArraySize - 1]) + SecondsPerBar - Now);
+        if (Remaining < 0)
+            Remaining = 0;
+        if (Remaining > SecondsPerBar)
+            Remaining = SecondsPerBar;
+
+        Header += " | Bar: ";
+        Header += Duration(Remaining);
+    }
+
+    sc.GraphName = Header;
+
+    //--------------------------------------------------------------------------
+    // Labels. Line numbers are unique to this study instance.
+    //--------------------------------------------------------------------------
+    const int LabelBase = 49000000 + (sc.StudyGraphInstanceID % 100) * 10000;
+    const int LaneLabelBase = LabelBase;
+    const int BandLabelBase = LabelBase + 100;
+    const int MAX_BAND_LABELS = 9000;
+
+    auto PlaceText = [&](int LineNumber, int BarIndex, float Value, const SCString& Text, COLORREF Color,
+        int FontSize, bool Bold, int Alignment)
+    {
+        s_UseTool Tool;
+        Tool.Clear();
+        Tool.ChartNumber = sc.ChartNumber;
+        Tool.DrawingType = DRAWING_TEXT;
+        Tool.Region = sc.GraphRegion;
+        Tool.AddMethod = UTAM_ADD_OR_ADJUST;
+        Tool.LineNumber = LineNumber;
+        Tool.BeginIndex = BarIndex;
+        Tool.BeginValue = Value;
+        Tool.Text = Text;
+        Tool.Color = Color;
+        Tool.FontSize = FontSize;
+        Tool.FontBold = Bold ? 1 : 0;
+        Tool.TextAlignment = Alignment;
+        sc.UseTool(Tool);
     };
 
-    //--------------------------------------------------------------------------
-    // Helper Lambda: Bar length in seconds for time-based bars, 0 for tick,
-    // volume, range and daily bars
-    //--------------------------------------------------------------------------
-    auto GetSecondsPerBar = [&sc]() -> int
+    const int FirstVisible = sc.IndexOfFirstVisibleBar;
+    const int LastVisible = sc.IndexOfLastVisibleBar < sc.ArraySize ? sc.IndexOfLastVisibleBar : sc.ArraySize - 1;
+
+    for (int LaneIndex = 0; LaneIndex < LANE_COUNT; ++LaneIndex)
     {
-        n_ACSIL::s_BarPeriod BarPeriod;
-        sc.GetBarPeriodParameters(BarPeriod);
-
-        if (BarPeriod.ChartDataType == INTRADAY_DATA &&
-            BarPeriod.IntradayChartBarPeriodType == IBPT_DAYS_MINS_SECS)
-            return BarPeriod.IntradayChartBarPeriodParameter1;
-
-        return 0;
-    };
-
-    //--------------------------------------------------------------------------
-    // Current Time (on last bar only), read once so the header and labels agree
-    // Replay time in bar replay, otherwise the system clock in the chart's time zone
-    //--------------------------------------------------------------------------
-    SCDateTime CurrentDateTime;
-    int CurrentTime = 0;
-    if (sc.Index == sc.ArraySize - 1)
-    {
-        CurrentDateTime = GetNowInChartTimeZone();
-        CurrentTime = CurrentDateTime.GetTimeInSeconds();
-    }
-
-    //--------------------------------------------------------------------------
-    // Build Dynamic Header (sc.GraphName) with Session Info (on last bar only)
-    //--------------------------------------------------------------------------
-    if (sc.Index == sc.ArraySize - 1)
-    {
-        // Start building the header string with study name
-        SCString HeaderText = "Market Schedule";
-
-        // Add replay indicator if in replay mode
-        if (sc.IsReplayRunning())
+        if (!Input_ShowLaneLabels.GetYesNo() || !Lanes.LaneVisible[LaneIndex])
         {
-            HeaderText += " [REPLAY]";
+            sc.DeleteACSChartDrawing(sc.ChartNumber, TOOL_DELETE_CHARTDRAWING, LaneLabelBase + LaneIndex);
+            continue;
         }
 
-        //----------------------------------------------------------------------
-        // Clock Section - Military time first, 12-hour with AM/PM in parens
-        //----------------------------------------------------------------------
-        if (Input_EnableClock.GetYesNo())
+        const LaneOutlook& Lane = Ahead.Lanes[LaneIndex];
+        PlaceText(LaneLabelBase + LaneIndex, FirstVisible,
+            (Lanes.LaneTop[LaneIndex] + Lanes.LaneBottom[LaneIndex]) / 2.0f, LaneStatus(LaneIndex, Lane),
+            Lane.Now == BAND_OPEN ? LANE_TEXT_COLORS[LaneIndex] : MUTED_TEXT_COLOR, 8, true, DT_LEFT | DT_VCENTER);
+    }
+
+    // Band labels name the quieter states inside the bands wide enough to hold
+    // them. Labels near the left edge would sit under the lane labels.
+    int Placed = 0;
+    if (Input_ShowBandLabels.GetYesNo() && LastVisible > FirstVisible)
+    {
+        const int Spacing = sc.ChartBarSpacing > 0 ? sc.ChartBarSpacing : 1;
+        const int Reserved = Input_ShowLaneLabels.GetYesNo() ? 190 / Spacing + 1 : 0;
+        const int From = FirstVisible + Reserved;
+
+        auto StoredBand = [&](int Unit, int Index) -> Band
         {
-            int TimeInSeconds = CurrentTime;
-            int Hours = TimeInSeconds / 3600;
-            int Minutes = (TimeInSeconds % 3600) / 60;
-            int Seconds = TimeInSeconds % 60;
-
-            const char* AmPm = (Hours >= 12) ? "PM" : "AM";
-            int DisplayHours = Hours % 12;
-            if (DisplayHours == 0)
-                DisplayHours = 12;
-
-            const char* TzLabel = Input_ClockTimezoneLabel.GetString();
-            if (TzLabel == nullptr || TzLabel[0] == '\0')
-                TzLabel = "TZ";
-
-            SCString ClockText;
-            ClockText.Format(" | %02d:%02d:%02d %s (%d:%02d:%02d %s)",
-                Hours, Minutes, Seconds,
-                TzLabel,
-                DisplayHours, Minutes, Seconds, AmPm);
-
-            HeaderText += ClockText;
-        }
-
-        //----------------------------------------------------------------------
-        // Active Sessions Section
-        //----------------------------------------------------------------------
-        bool SydneyActive = Input_EnableSydneySession.GetYesNo() &&
-                           IsWithinSession(CurrentTime, SydneyStart, SydneyEnd);
-        bool TokyoActive = Input_EnableTokyoSession.GetYesNo() &&
-                          IsWithinSession(CurrentTime, TokyoStart, TokyoEnd);
-        bool LondonActive = Input_EnableLondonSession.GetYesNo() &&
-                           IsWithinSession(CurrentTime, LondonStart, LondonEnd);
-        bool NewYorkActive = Input_EnableNewYorkSession.GetYesNo() &&
-                            IsWithinSession(CurrentTime, NewYorkStart, NewYorkEnd);
-
-        // CME events
-        bool DayCloseActive = Input_EnableCMESchedule.GetYesNo() &&
-                               IsWithinSession(CurrentTime, DayCloseStart, DayCloseEnd);
-        bool PostCloseActive = Input_EnableCMESchedule.GetYesNo() &&
-                              IsWithinSession(CurrentTime, DayCloseEnd, PostCloseEnd);
-        bool MaintenanceActive = Input_EnableCMESchedule.GetYesNo() &&
-                              IsWithinSession(CurrentTime, PostCloseEnd, MaintenanceEnd);
-
-        bool AnySessionActive = SydneyActive || TokyoActive || LondonActive || NewYorkActive ||
-                               DayCloseActive || PostCloseActive || MaintenanceActive;
-
-        HeaderText += " | Active: ";
-
-        if (!AnySessionActive)
-        {
-            HeaderText += "None";
-        }
-        else
-        {
-            bool FirstActive = true;
-
-            if (SydneyActive)
-            {
-                if (!FirstActive) HeaderText += ", ";
-                SCString SessionText;
-                SessionText.Format("Sydney %s - %s (%s left)",
-                    FormatTimeOfDay(SydneyStart).GetChars(),
-                    FormatTimeOfDay(SydneyEnd).GetChars(),
-                    FormatDuration(GetSecondsUntilEnd(CurrentTime, SydneyEnd)).GetChars());
-                HeaderText += SessionText;
-                FirstActive = false;
-            }
-
-            if (TokyoActive)
-            {
-                if (!FirstActive) HeaderText += ", ";
-                SCString SessionText;
-                SessionText.Format("Tokyo %s - %s (%s left)",
-                    FormatTimeOfDay(TokyoStart).GetChars(),
-                    FormatTimeOfDay(TokyoEnd).GetChars(),
-                    FormatDuration(GetSecondsUntilEnd(CurrentTime, TokyoEnd)).GetChars());
-                HeaderText += SessionText;
-                FirstActive = false;
-            }
-
-            if (LondonActive)
-            {
-                if (!FirstActive) HeaderText += ", ";
-                SCString SessionText;
-                SessionText.Format("London %s - %s (%s left)",
-                    FormatTimeOfDay(LondonStart).GetChars(),
-                    FormatTimeOfDay(LondonEnd).GetChars(),
-                    FormatDuration(GetSecondsUntilEnd(CurrentTime, LondonEnd)).GetChars());
-                HeaderText += SessionText;
-                FirstActive = false;
-            }
-
-            if (NewYorkActive)
-            {
-                if (!FirstActive) HeaderText += ", ";
-                SCString SessionText;
-                SessionText.Format("New York %s - %s (%s left)",
-                    FormatTimeOfDay(NewYorkStart).GetChars(),
-                    FormatTimeOfDay(NewYorkEnd).GetChars(),
-                    FormatDuration(GetSecondsUntilEnd(CurrentTime, NewYorkEnd)).GetChars());
-                HeaderText += SessionText;
-                FirstActive = false;
-            }
-
-            if (DayCloseActive)
-            {
-                if (!FirstActive) HeaderText += ", ";
-                int SecsRemaining = GetSecondsUntilEnd(CurrentTime, DayCloseEnd);
-                SCString EventText;
-                EventText.Format("Day Close %s - %s (%s left)",
-                    FormatTimeOfDay(DayCloseStart).GetChars(),
-                    FormatTimeOfDay(DayCloseEnd).GetChars(),
-                    FormatDuration(SecsRemaining).GetChars());
-                HeaderText += EventText;
-                FirstActive = false;
-            }
-
-            if (PostCloseActive)
-            {
-                if (!FirstActive) HeaderText += ", ";
-                int SecsRemaining = GetSecondsUntilEnd(CurrentTime, PostCloseEnd);
-                SCString EventText;
-                EventText.Format("Post-Close %s - %s (%s left)",
-                    FormatTimeOfDay(DayCloseEnd).GetChars(),
-                    FormatTimeOfDay(PostCloseEnd).GetChars(),
-                    FormatDuration(SecsRemaining).GetChars());
-                HeaderText += EventText;
-                FirstActive = false;
-            }
-
-            if (MaintenanceActive)
-            {
-                if (!FirstActive) HeaderText += ", ";
-                int SecsRemaining = GetSecondsUntilEnd(CurrentTime, MaintenanceEnd);
-                SCString EventText;
-                EventText.Format("Maintenance %s - %s (%s left)",
-                    FormatTimeOfDay(PostCloseEnd).GetChars(),
-                    FormatTimeOfDay(MaintenanceEnd).GetChars(),
-                    FormatDuration(SecsRemaining).GetChars());
-                HeaderText += EventText;
-                FirstActive = false;
-            }
-        }
-
-        //----------------------------------------------------------------------
-        // Next Session Section
-        //----------------------------------------------------------------------
-        {
-            // Structure to hold next session info
-            struct NextSessionInfo {
-                const char* Name;
-                int SecondsUntil;
-                int Start;
-                int End;
-            };
-
-            // Array to hold all potential next sessions
-            NextSessionInfo NextSessions[12];
-            int NextSessionCount = 0;
-            int MinSecondsUntil = 999999;
-
-            // Forex sessions
-            if (Input_EnableSydneySession.GetYesNo() && !SydneyActive)
-            {
-                int SecsUntil = GetSecondsUntilStart(CurrentTime, SydneyStart);
-                if (SecsUntil < MinSecondsUntil) MinSecondsUntil = SecsUntil;
-                NextSessions[NextSessionCount++] = {"Sydney", SecsUntil, SydneyStart, SydneyEnd};
-            }
-
-            if (Input_EnableTokyoSession.GetYesNo() && !TokyoActive)
-            {
-                int SecsUntil = GetSecondsUntilStart(CurrentTime, TokyoStart);
-                if (SecsUntil < MinSecondsUntil) MinSecondsUntil = SecsUntil;
-                NextSessions[NextSessionCount++] = {"Tokyo", SecsUntil, TokyoStart, TokyoEnd};
-            }
-
-            if (Input_EnableLondonSession.GetYesNo() && !LondonActive)
-            {
-                int SecsUntil = GetSecondsUntilStart(CurrentTime, LondonStart);
-                if (SecsUntil < MinSecondsUntil) MinSecondsUntil = SecsUntil;
-                NextSessions[NextSessionCount++] = {"London", SecsUntil, LondonStart, LondonEnd};
-            }
-
-            if (Input_EnableNewYorkSession.GetYesNo() && !NewYorkActive)
-            {
-                int SecsUntil = GetSecondsUntilStart(CurrentTime, NewYorkStart);
-                if (SecsUntil < MinSecondsUntil) MinSecondsUntil = SecsUntil;
-                NextSessions[NextSessionCount++] = {"New York", SecsUntil, NewYorkStart, NewYorkEnd};
-            }
-
-            // CME events
-            if (Input_EnableCMESchedule.GetYesNo() && !DayCloseActive)
-            {
-                int SecsUntil = GetSecondsUntilStart(CurrentTime, DayCloseStart);
-                if (SecsUntil < MinSecondsUntil) MinSecondsUntil = SecsUntil;
-                NextSessions[NextSessionCount++] = {"Day Close", SecsUntil, DayCloseStart, DayCloseEnd};
-            }
-
-            if (Input_EnableCMESchedule.GetYesNo() && !PostCloseActive)
-            {
-                int SecsUntil = GetSecondsUntilStart(CurrentTime, DayCloseEnd);
-                if (SecsUntil < MinSecondsUntil) MinSecondsUntil = SecsUntil;
-                NextSessions[NextSessionCount++] = {"Post-Close", SecsUntil, DayCloseEnd, PostCloseEnd};
-            }
-
-            if (Input_EnableCMESchedule.GetYesNo() && !MaintenanceActive)
-            {
-                int SecsUntil = GetSecondsUntilStart(CurrentTime, PostCloseEnd);
-                if (SecsUntil < MinSecondsUntil) MinSecondsUntil = SecsUntil;
-                NextSessions[NextSessionCount++] = {"Maintenance", SecsUntil, PostCloseEnd, MaintenanceEnd};
-            }
-
-            // Display all sessions that share the minimum time
-            if (MinSecondsUntil < 999999)
-            {
-                HeaderText += " | Next: ";
-                bool FirstNext = true;
-
-                for (int i = 0; i < NextSessionCount; i++)
-                {
-                    if (NextSessions[i].SecondsUntil == MinSecondsUntil)
-                    {
-                        if (!FirstNext) HeaderText += ", ";
-                        SCString NextText;
-                        NextText.Format("%s %s - %s (in %s)",
-                            NextSessions[i].Name,
-                            FormatTimeOfDay(NextSessions[i].Start).GetChars(),
-                            FormatTimeOfDay(NextSessions[i].End).GetChars(),
-                            FormatDuration(NextSessions[i].SecondsUntil).GetChars());
-                        HeaderText += NextText;
-                        FirstNext = false;
-                    }
-                }
-            }
-        }
-
-        //----------------------------------------------------------------------
-        // Bar Countdown - Appended to Header
-        //----------------------------------------------------------------------
-        if (Input_EnableBarCountdown.GetYesNo())
-        {
-            const int SecondsPerBar = GetSecondsPerBar();
-
-            // Only show countdown for time-based charts
-            if (SecondsPerBar > 0)
-            {
-                SCDateTime BarStartTime = sc.BaseDateTimeIn[sc.ArraySize - 1];
-
-                // The small offset keeps floating-point error from dropping a whole second
-                double ElapsedDays = CurrentDateTime.GetAsDouble() - BarStartTime.GetAsDouble();
-                int ElapsedSeconds = static_cast<int>(ElapsedDays * 86400.0 + 0.001);
-
-                int RemainingSeconds = SecondsPerBar - ElapsedSeconds;
-                if (RemainingSeconds < 0)
-                    RemainingSeconds = 0;
-                if (RemainingSeconds > SecondsPerBar)
-                    RemainingSeconds = SecondsPerBar;
-
-                int CountdownHours = RemainingSeconds / 3600;
-                int CountdownMinutes = (RemainingSeconds % 3600) / 60;
-                int CountdownSecs = RemainingSeconds % 60;
-
-                SCString CountdownText;
-                if (CountdownHours > 0)
-                {
-                    CountdownText.Format(" | Bar: %d:%02d:%02d", CountdownHours, CountdownMinutes, CountdownSecs);
-                }
-                else if (CountdownMinutes > 0)
-                {
-                    CountdownText.Format(" | Bar: %d:%02d", CountdownMinutes, CountdownSecs);
-                }
-                else
-                {
-                    CountdownText.Format(" | Bar: %ds", CountdownSecs);
-                }
-
-                HeaderText += CountdownText;
-            }
-        }
-
-        // Set the dynamic header
-        sc.GraphName = HeaderText;
-    }
-
-    //--------------------------------------------------------------------------
-    // Y-Level Constants for Session Bands
-    //--------------------------------------------------------------------------
-    // Sessions (bottom to top)
-    const float SYDNEY_BOTTOM = 1.0f;
-    const float SYDNEY_TOP = 2.0f;
-    const float TOKYO_BOTTOM = 2.0f;
-    const float TOKYO_TOP = 3.0f;
-    const float LONDON_BOTTOM = 3.0f;
-    const float LONDON_TOP = 4.0f;
-    const float NEWYORK_BOTTOM = 4.0f;
-    const float NEWYORK_TOP = 5.0f;
-
-    // Gap at level 5-6 separates trading sessions from CME schedule
-
-    // CME Schedule (upper section, top to bottom: Day Close, Post-Close, Maintenance)
-    const float MAINTENANCE_BOTTOM = 6.0f;
-    const float MAINTENANCE_TOP = 7.0f;
-    const float POSTCLOSE_BOTTOM = 7.0f;
-    const float POSTCLOSE_TOP = 8.0f;
-    const float DAYCLOSE_BOTTOM = 8.0f;
-    const float DAYCLOSE_TOP = 9.0f;
-
-    //--------------------------------------------------------------------------
-    // Get Current Bar Time
-    //--------------------------------------------------------------------------
-    int BarTime = sc.BaseDateTimeIn[sc.Index].GetTimeInSeconds();
-
-    //--------------------------------------------------------------------------
-    // Render Sydney Session Band
-    //--------------------------------------------------------------------------
-    if (Input_EnableSydneySession.GetYesNo() && IsWithinSession(BarTime, SydneyStart, SydneyEnd))
-    {
-        Subgraph_SydneyTop[sc.Index] = SYDNEY_TOP;
-        Subgraph_SydneyBottom[sc.Index] = SYDNEY_BOTTOM;
-    }
-    else
-    {
-        // Hide the band by setting TOP = BOTTOM (zero-height rectangle)
-        Subgraph_SydneyTop[sc.Index] = SYDNEY_BOTTOM;
-        Subgraph_SydneyBottom[sc.Index] = SYDNEY_BOTTOM;
-    }
-
-    //--------------------------------------------------------------------------
-    // Render Tokyo Session Band
-    //--------------------------------------------------------------------------
-    if (Input_EnableTokyoSession.GetYesNo() && IsWithinSession(BarTime, TokyoStart, TokyoEnd))
-    {
-        Subgraph_TokyoTop[sc.Index] = TOKYO_TOP;
-        Subgraph_TokyoBottom[sc.Index] = TOKYO_BOTTOM;
-    }
-    else
-    {
-        Subgraph_TokyoTop[sc.Index] = TOKYO_BOTTOM;
-        Subgraph_TokyoBottom[sc.Index] = TOKYO_BOTTOM;
-    }
-
-    //--------------------------------------------------------------------------
-    // Render London Session Band
-    //--------------------------------------------------------------------------
-    if (Input_EnableLondonSession.GetYesNo() && IsWithinSession(BarTime, LondonStart, LondonEnd))
-    {
-        Subgraph_LondonTop[sc.Index] = LONDON_TOP;
-        Subgraph_LondonBottom[sc.Index] = LONDON_BOTTOM;
-    }
-    else
-    {
-        Subgraph_LondonTop[sc.Index] = LONDON_BOTTOM;
-        Subgraph_LondonBottom[sc.Index] = LONDON_BOTTOM;
-    }
-
-    //--------------------------------------------------------------------------
-    // Render New York Session Band
-    //--------------------------------------------------------------------------
-    if (Input_EnableNewYorkSession.GetYesNo() && IsWithinSession(BarTime, NewYorkStart, NewYorkEnd))
-    {
-        Subgraph_NewYorkTop[sc.Index] = NEWYORK_TOP;
-        Subgraph_NewYorkBottom[sc.Index] = NEWYORK_BOTTOM;
-    }
-    else
-    {
-        Subgraph_NewYorkTop[sc.Index] = NEWYORK_BOTTOM;
-        Subgraph_NewYorkBottom[sc.Index] = NEWYORK_BOTTOM;
-    }
-
-    //--------------------------------------------------------------------------
-    // Render CME Schedule Bands
-    // Bars print through Day Close and Post-Close, so those bands follow bar time.
-    // The market is closed during Maintenance and no bars print, so that band is
-    // also drawn on the last bar before it.
-    //--------------------------------------------------------------------------
-    if (Input_EnableCMESchedule.GetYesNo())
-    {
-        // True when this bar is the last one before the next Maintenance window starts
-        auto IsLastBarBeforeMaintenance = [&]() -> bool
-        {
-            // A window whose start equals its end never opens
-            if (PostCloseEnd == MaintenanceEnd)
-                return false;
-
-            SCDateTime BarDateTime = sc.BaseDateTimeIn[sc.Index];
-
-            // Next start of the window at or after this bar, using full dates so a
-            // window that starts at or just after midnight is still found
-            SCDateTime WindowStart(BarDateTime.GetDate(), PostCloseEnd);
-            if (BarTime >= PostCloseEnd)
-                WindowStart.AddDays(1);
-
-            if (sc.Index < sc.ArraySize - 1)
-            {
-                // A later bar at the window start is inside the window itself
-                if (!(sc.BaseDateTimeIn[sc.Index + 1] > WindowStart))
-                    return false;
-
-                // On time-based bars, allow up to 15 quiet minutes before the break,
-                // since bars with no trades are skipped, but not a gap that opens
-                // well before it, such as the end of a day-session chart
-                const int SecondsPerBar = GetSecondsPerBar();
-                if (SecondsPerBar > 0)
-                {
-                    SCDateTime Cutoff = BarDateTime;
-                    Cutoff.AddSeconds(SecondsPerBar);
-                    Cutoff.AddMinutes(15);
-                    if (Cutoff < WindowStart)
-                        return false;
-                }
-                return true;
-            }
-
-            // Live last bar: mark it once it runs up to the window. Tick, volume and
-            // range bars have no fixed length, so they wait for the next bar
-            const int SecondsPerBar = GetSecondsPerBar();
-            if (SecondsPerBar <= 0)
-                return false;
-
-            SCDateTime BarEnd = BarDateTime;
-            BarEnd.AddSeconds(SecondsPerBar);
-            return BarEnd >= WindowStart;
+            if (Unit < LANE_COUNT)
+                return static_cast<Band>(static_cast<int>(
+                    sc.Subgraph[Unit / MAX_SUBGRAPH_EXTRA_ARRAYS].Arrays[Unit % MAX_SUBGRAPH_EXTRA_ARRAYS][Index]));
+            return static_cast<Band>(static_cast<int>(sc.Subgraph[1].Arrays[Unit - LANE_COUNT][Index]));
         };
 
-        // Day Close (DayCloseStart to DayCloseEnd)
-        if (IsWithinSession(BarTime, DayCloseStart, DayCloseEnd))
+        // Units are the lanes, then the stocks and forex rows
+        for (int Unit = 0; Unit < LANE_COUNT + 2 && Placed < MAX_BAND_LABELS; ++Unit)
         {
-            Subgraph_DayCloseTop[sc.Index] = DAYCLOSE_TOP;
-            Subgraph_DayCloseBottom[sc.Index] = DAYCLOSE_BOTTOM;
-        }
-        else
-        {
-            Subgraph_DayCloseTop[sc.Index] = DAYCLOSE_BOTTOM;
-            Subgraph_DayCloseBottom[sc.Index] = DAYCLOSE_BOTTOM;
-        }
+            const bool IsLane = Unit < LANE_COUNT;
+            if (IsLane ? !Lanes.LaneVisible[Unit] : !Lanes.RowVisible[Unit - LANE_COUNT])
+                continue;
 
-        // Post-Close (DayCloseEnd to PostCloseEnd)
-        if (IsWithinSession(BarTime, DayCloseEnd, PostCloseEnd))
-        {
-            Subgraph_PostCloseTop[sc.Index] = POSTCLOSE_TOP;
-            Subgraph_PostCloseBottom[sc.Index] = POSTCLOSE_BOTTOM;
-        }
-        else
-        {
-            Subgraph_PostCloseTop[sc.Index] = POSTCLOSE_BOTTOM;
-            Subgraph_PostCloseBottom[sc.Index] = POSTCLOSE_BOTTOM;
-        }
+            const float Middle = IsLane ? (Lanes.LaneTop[Unit] + Lanes.LaneBottom[Unit]) / 2.0f
+                : (Lanes.RowTop[Unit - LANE_COUNT] + Lanes.RowBottom[Unit - LANE_COUNT]) / 2.0f;
 
-        // Maintenance (PostCloseEnd to MaintenanceEnd), or the last bar before it
-        if (IsWithinSession(BarTime, PostCloseEnd, MaintenanceEnd) ||
-            IsLastBarBeforeMaintenance())
-        {
-            Subgraph_MaintenanceTop[sc.Index] = MAINTENANCE_TOP;
-            Subgraph_MaintenanceBottom[sc.Index] = MAINTENANCE_BOTTOM;
-        }
-        else
-        {
-            Subgraph_MaintenanceTop[sc.Index] = MAINTENANCE_BOTTOM;
-            Subgraph_MaintenanceBottom[sc.Index] = MAINTENANCE_BOTTOM;
-        }
-    }
-    else
-    {
-        // CME Schedule disabled - hide all CME bands
-        Subgraph_DayCloseTop[sc.Index] = DAYCLOSE_BOTTOM;
-        Subgraph_DayCloseBottom[sc.Index] = DAYCLOSE_BOTTOM;
-        Subgraph_PostCloseTop[sc.Index] = POSTCLOSE_BOTTOM;
-        Subgraph_PostCloseBottom[sc.Index] = POSTCLOSE_BOTTOM;
-        Subgraph_MaintenanceTop[sc.Index] = MAINTENANCE_BOTTOM;
-        Subgraph_MaintenanceBottom[sc.Index] = MAINTENANCE_BOTTOM;
-    }
-
-    //--------------------------------------------------------------------------
-    // Draw Static Session Labels with Dynamic Time Info (Pinned to Left Side)
-    // Labels are white for visibility across all ribbon colors
-    //--------------------------------------------------------------------------
-    if (Input_ShowLabels.GetYesNo() && sc.Index == sc.ArraySize - 1)
-    {
-        // Get the first visible bar's datetime for label positioning on left edge
-        int FirstVisibleBar = sc.IndexOfFirstVisibleBar;
-        if (FirstVisibleBar < 0 || FirstVisibleBar >= sc.ArraySize)
-            FirstVisibleBar = 0;
-
-        SCDateTime LabelDateTime = sc.BaseDateTimeIn[FirstVisibleBar];
-
-        // Line numbers for the label drawings, unique per study instance on the chart
-        const int LabelLineBase = 49000 + sc.StudyGraphInstanceID * 10;
-
-        // Helper lambda to draw a label with dynamic time info
-        auto DrawLabelWithTime = [&](const char* SessionName, float YMiddle, int LineOffset,
-                                     bool IsEnabled, int SessionStart, int SessionEnd) -> void
-        {
-            if (!IsEnabled)
-                return;
-
-            bool InSession = IsWithinSession(CurrentTime, SessionStart, SessionEnd);
-            SCString LabelText;
-
-            if (InSession)
+            int Start = From;
+            while (Start <= LastVisible && Placed < MAX_BAND_LABELS)
             {
-                int SecondsRemaining = GetSecondsUntilEnd(CurrentTime, SessionEnd);
-                SCString Duration = FormatDuration(SecondsRemaining);
-                LabelText.Format("%s (%s left)", SessionName, Duration.GetChars());
+                const Band Value = StoredBand(Unit, Start);
+                int End = Start;
+                while (End + 1 <= LastVisible && StoredBand(Unit, End + 1) == Value)
+                    ++End;
+
+                const char* Word = BandWord(Value);
+                const int Width = (End - Start + 1) * Spacing;
+                if (Word[0] != '\0' && Width >= static_cast<int>(strlen(Word)) * 7 + 10)
+                {
+                    PlaceText(BandLabelBase + Placed, (Start + End) / 2, Middle, Word, MUTED_TEXT_COLOR, 7, false,
+                        DT_CENTER | DT_VCENTER);
+                    ++Placed;
+                }
+
+                Start = End + 1;
             }
-            else
-            {
-                int SecondsUntil = GetSecondsUntilStart(CurrentTime, SessionStart);
-                SCString Duration = FormatDuration(SecondsUntil);
-                LabelText.Format("%s (in %s)", SessionName, Duration.GetChars());
-            }
-
-            s_UseTool Tool;
-            Tool.Clear();
-            Tool.ChartNumber = sc.ChartNumber;
-            Tool.DrawingType = DRAWING_TEXT;
-            Tool.BeginDateTime = LabelDateTime;
-            Tool.BeginValue = YMiddle;
-            Tool.Color = RGB(255, 255, 255);  // White for visibility
-            Tool.FontSize = 9;
-            Tool.FontBold = true;
-            Tool.Text = LabelText;
-            Tool.TextAlignment = DT_LEFT | DT_VCENTER;
-            Tool.AddMethod = UTAM_ADD_OR_ADJUST;
-            Tool.LineNumber = LabelLineBase + LineOffset;
-            Tool.Region = sc.GraphRegion;
-
-            sc.UseTool(Tool);
-        };
-
-        // Draw session labels with dynamic time info
-        DrawLabelWithTime("Sydney", (SYDNEY_TOP + SYDNEY_BOTTOM) / 2.0f, 0,
-                          Input_EnableSydneySession.GetYesNo(), SydneyStart, SydneyEnd);
-        DrawLabelWithTime("Tokyo", (TOKYO_TOP + TOKYO_BOTTOM) / 2.0f, 1,
-                          Input_EnableTokyoSession.GetYesNo(), TokyoStart, TokyoEnd);
-        DrawLabelWithTime("London", (LONDON_TOP + LONDON_BOTTOM) / 2.0f, 2,
-                          Input_EnableLondonSession.GetYesNo(), LondonStart, LondonEnd);
-        DrawLabelWithTime("New York", (NEWYORK_TOP + NEWYORK_BOTTOM) / 2.0f, 3,
-                          Input_EnableNewYorkSession.GetYesNo(), NewYorkStart, NewYorkEnd);
-
-        // Draw CME schedule labels with dynamic time info
-        if (Input_EnableCMESchedule.GetYesNo())
-        {
-            DrawLabelWithTime("Day Close", (DAYCLOSE_TOP + DAYCLOSE_BOTTOM) / 2.0f, 4,
-                              true, DayCloseStart, DayCloseEnd);
-            DrawLabelWithTime("Post-Close", (POSTCLOSE_TOP + POSTCLOSE_BOTTOM) / 2.0f, 5,
-                              true, DayCloseEnd, PostCloseEnd);
-            DrawLabelWithTime("Maintenance", (MAINTENANCE_TOP + MAINTENANCE_BOTTOM) / 2.0f, 6,
-                              true, PostCloseEnd, MaintenanceEnd);
         }
     }
+
+    for (int Stale = Placed; Stale < BandLabelCount; ++Stale)
+        sc.DeleteACSChartDrawing(sc.ChartNumber, TOOL_DELETE_CHARTDRAWING, BandLabelBase + Stale);
+    BandLabelCount = Placed;
 }
+
+#endif
