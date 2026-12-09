@@ -423,12 +423,12 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
         if (SessionStart > SessionEnd)
         {
             // Session crosses midnight (e.g., 5PM to 2AM)
-            return (BarTime >= SessionStart || BarTime <= SessionEnd);
+            return (BarTime >= SessionStart || BarTime < SessionEnd);
         }
         else
         {
             // Normal session (e.g., 6AM to 3PM)
-            return (BarTime >= SessionStart && BarTime <= SessionEnd);
+            return (BarTime >= SessionStart && BarTime < SessionEnd);
         }
     };
 
@@ -558,11 +558,11 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
 
         // CME events
         bool SettlementActive = Input_EnableCMESchedule.GetYesNo() &&
-                               (CurrentTime >= SettlementHaltStart && CurrentTime < SettlementHaltEnd);
+                               IsWithinSession(CurrentTime, SettlementHaltStart, SettlementHaltEnd);
         bool PostCloseActive = Input_EnableCMESchedule.GetYesNo() &&
-                              (CurrentTime >= SettlementHaltEnd && CurrentTime < PostCloseEnd);
+                              IsWithinSession(CurrentTime, SettlementHaltEnd, PostCloseEnd);
         bool OvernightActive = Input_EnableCMESchedule.GetYesNo() &&
-                              (CurrentTime >= PostCloseEnd && CurrentTime < OvernightPauseEnd);
+                              IsWithinSession(CurrentTime, PostCloseEnd, OvernightPauseEnd);
 
         bool AnySessionActive = SydneyActive || TokyoActive || LondonActive || NewYorkActive ||
                                SettlementActive || PostCloseActive || OvernightActive;
@@ -628,8 +628,7 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
             if (SettlementActive)
             {
                 if (!FirstActive) HeaderText += ", ";
-                int SecsRemaining = SettlementHaltEnd - CurrentTime;
-                if (SecsRemaining < 0) SecsRemaining = 0;
+                int SecsRemaining = GetSecondsUntilEnd(CurrentTime, SettlementHaltEnd);
                 SCString EventText;
                 EventText.Format("Settlement %s - %s (%s left)",
                     FormatTimeOfDay(SettlementHaltStart).GetChars(),
@@ -642,8 +641,7 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
             if (PostCloseActive)
             {
                 if (!FirstActive) HeaderText += ", ";
-                int SecsRemaining = PostCloseEnd - CurrentTime;
-                if (SecsRemaining < 0) SecsRemaining = 0;
+                int SecsRemaining = GetSecondsUntilEnd(CurrentTime, PostCloseEnd);
                 SCString EventText;
                 EventText.Format("Post-Close %s - %s (%s left)",
                     FormatTimeOfDay(SettlementHaltEnd).GetChars(),
@@ -656,8 +654,7 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
             if (OvernightActive)
             {
                 if (!FirstActive) HeaderText += ", ";
-                int SecsRemaining = OvernightPauseEnd - CurrentTime;
-                if (SecsRemaining < 0) SecsRemaining = 0;
+                int SecsRemaining = GetSecondsUntilEnd(CurrentTime, OvernightPauseEnd);
                 SCString EventText;
                 EventText.Format("Overnight %s - %s (%s left)",
                     FormatTimeOfDay(PostCloseEnd).GetChars(),
@@ -924,7 +921,7 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
 
         // Settlement Halt (SettlementHaltStart to SettlementHaltEnd)
         // Show on bars during the period OR on the last bar before the period
-        if ((BarTime >= SettlementHaltStart && BarTime < SettlementHaltEnd) ||
+        if (IsWithinSession(BarTime, SettlementHaltStart, SettlementHaltEnd) ||
             IsLastBarBefore(SettlementHaltStart))
         {
             Subgraph_SettlementTop[sc.Index] = SETTLEMENT_TOP;
@@ -938,7 +935,7 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
 
         // Post-Close (SettlementHaltEnd to PostCloseEnd)
         // Show on bars during the period OR on the last bar before the period
-        if ((BarTime >= SettlementHaltEnd && BarTime < PostCloseEnd) ||
+        if (IsWithinSession(BarTime, SettlementHaltEnd, PostCloseEnd) ||
             IsLastBarBefore(SettlementHaltEnd))
         {
             Subgraph_PostCloseTop[sc.Index] = POSTCLOSE_TOP;
@@ -952,20 +949,8 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
 
         // Overnight Pause (PostCloseEnd to OvernightPauseEnd)
         // Show on bars during the period OR on the last bar before the period
-        // This may cross midnight in some timezone configurations
-        bool InOvernightPeriod = false;
-        if (PostCloseEnd < OvernightPauseEnd)
-        {
-            // Normal case: does not cross midnight
-            InOvernightPeriod = (BarTime >= PostCloseEnd && BarTime < OvernightPauseEnd);
-        }
-        else
-        {
-            // Crosses midnight
-            InOvernightPeriod = (BarTime >= PostCloseEnd || BarTime < OvernightPauseEnd);
-        }
-
-        if (InOvernightPeriod || IsLastBarBefore(PostCloseEnd))
+        if (IsWithinSession(BarTime, PostCloseEnd, OvernightPauseEnd) ||
+            IsLastBarBefore(PostCloseEnd))
         {
             Subgraph_OvernightTop[sc.Index] = OVERNIGHT_TOP;
             Subgraph_OvernightBottom[sc.Index] = OVERNIGHT_BOTTOM;
@@ -1100,16 +1085,16 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
             sc.UseTool(Tool);
         };
 
-        // Helper for CME schedule events (simpler, non-crossing midnight)
+        // Helper for CME schedule events
         auto DrawCMELabelWithTime = [&](const char* SessionName, float YMiddle, int LineOffset,
                                         int EventStart, int EventEnd) -> void
         {
-            bool InEvent = (CurrentTime >= EventStart && CurrentTime < EventEnd);
+            bool InEvent = IsWithinSession(CurrentTime, EventStart, EventEnd);
             SCString LabelText;
 
             if (InEvent)
             {
-                int SecondsRemaining = EventEnd - CurrentTime;
+                int SecondsRemaining = GetSecondsUntilEnd(CurrentTime, EventEnd);
                 SCString Duration = FormatDuration(SecondsRemaining);
                 LabelText.Format("%s (%s left)", SessionName, Duration.GetChars());
             }
