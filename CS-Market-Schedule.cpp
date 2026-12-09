@@ -1,8 +1,6 @@
 // CS-Market-Schedule.cpp
 // Market Schedule Indicator
 //
-// Version: 1.0.0
-//
 // This indicator displays trading sessions and market schedule information in its own
 // dedicated chart region. It visualizes the current trading session (Sydney, Tokyo,
 // London, New York) and its history across every loaded bar, with live countdowns
@@ -15,12 +13,11 @@
 // - New York Session: 8:00 AM - 5:00 PM ET
 //
 // CME Schedule Events:
-// - Settlement: 4:15 PM - 4:30 PM ET (CME: 3:15-3:30 PM CT)
+// - Day Close: 4:15 PM - 4:30 PM ET (CME: 3:15-3:30 PM CT)
 // - Post-Close: 4:30 PM - 5:00 PM ET (CME: 3:30-4:00 PM CT)
-// - Overnight Pause: 5:00 PM - 6:00 PM ET (CME: 4:00-5:00 PM CT)
+// - Maintenance: 5:00 PM - 6:00 PM ET (CME: 4:00-5:00 PM CT)
 //
-// The indicator presents this information as colored horizontal bands, with each
-// session type having a distinct color for easy visual identification.
+// Each session and window is drawn as a colored horizontal band in its own lane.
 
 #include "sierrachart.h"
 
@@ -50,17 +47,17 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
     SCSubgraphRef Subgraph_NewYorkTop = sc.Subgraph[6];
     SCSubgraphRef Subgraph_NewYorkBottom = sc.Subgraph[7];
 
-    // Settlement (Y-level 8-9)
-    SCSubgraphRef Subgraph_SettlementTop = sc.Subgraph[8];
-    SCSubgraphRef Subgraph_SettlementBottom = sc.Subgraph[9];
+    // Day Close (Y-level 8-9)
+    SCSubgraphRef Subgraph_DayCloseTop = sc.Subgraph[8];
+    SCSubgraphRef Subgraph_DayCloseBottom = sc.Subgraph[9];
 
     // Post-Close (Y-level 7-8)
     SCSubgraphRef Subgraph_PostCloseTop = sc.Subgraph[10];
     SCSubgraphRef Subgraph_PostCloseBottom = sc.Subgraph[11];
 
-    // Overnight Pause (Y-level 6-7)
-    SCSubgraphRef Subgraph_OvernightTop = sc.Subgraph[12];
-    SCSubgraphRef Subgraph_OvernightBottom = sc.Subgraph[13];
+    // Maintenance (Y-level 6-7)
+    SCSubgraphRef Subgraph_MaintenanceTop = sc.Subgraph[12];
+    SCSubgraphRef Subgraph_MaintenanceBottom = sc.Subgraph[13];
 
     //--------------------------------------------------------------------------
     // Input References - Display Settings
@@ -107,13 +104,13 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
     // Input References - CME Schedule
     //--------------------------------------------------------------------------
     SCInputRef Input_EnableCMESchedule = sc.Input[22];
-    SCInputRef Input_SettlementHaltStart = sc.Input[23];
-    SCInputRef Input_SettlementHaltEnd = sc.Input[24];
+    SCInputRef Input_DayCloseStart = sc.Input[23];
+    SCInputRef Input_DayCloseEnd = sc.Input[24];
     SCInputRef Input_PostCloseEnd = sc.Input[25];
-    SCInputRef Input_OvernightPauseEnd = sc.Input[26];
-    SCInputRef Input_SettlementColor = sc.Input[27];
+    SCInputRef Input_MaintenanceEnd = sc.Input[26];
+    SCInputRef Input_DayCloseColor = sc.Input[27];
     SCInputRef Input_PostCloseColor = sc.Input[28];
-    SCInputRef Input_OvernightColor = sc.Input[29];
+    SCInputRef Input_MaintenanceColor = sc.Input[29];
 
     //--------------------------------------------------------------------------
     // SetDefaults Block
@@ -124,7 +121,7 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
         sc.StudyDescription =
             "Displays trading sessions and market schedule information in a dedicated chart region. "
             "Shows Sydney, Tokyo, London, and New York trading sessions as colored horizontal bands, "
-            "plus CME schedule events (Settlement, Post-Close, Overnight Pause). "
+            "plus CME end-of-day windows (Day Close, Post-Close, Maintenance). "
             "All times default to US Eastern Time (ET). "
             "Set them to match the time zone of your chart. "
             "Sessions that cross midnight (Sydney, Tokyo) are handled automatically. "
@@ -193,17 +190,17 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
         Subgraph_NewYorkBottom.DrawZeros = false;
 
         //----------------------------------------------------------------------
-        // Subgraph Configuration - Settlement
+        // Subgraph Configuration - Day Close
         //----------------------------------------------------------------------
-        Subgraph_SettlementTop.Name = "Settlement Top";
-        Subgraph_SettlementTop.DrawStyle = DRAWSTYLE_FILL_RECTANGLE_TOP;
-        Subgraph_SettlementTop.PrimaryColor = RGB(255, 180, 0);  // Warning Amber
-        Subgraph_SettlementTop.DrawZeros = false;
+        Subgraph_DayCloseTop.Name = "Day Close Top";
+        Subgraph_DayCloseTop.DrawStyle = DRAWSTYLE_FILL_RECTANGLE_TOP;
+        Subgraph_DayCloseTop.PrimaryColor = RGB(255, 180, 0);  // Warning Amber
+        Subgraph_DayCloseTop.DrawZeros = false;
 
-        Subgraph_SettlementBottom.Name = "Settlement Bottom";
-        Subgraph_SettlementBottom.DrawStyle = DRAWSTYLE_FILL_RECTANGLE_BOTTOM;
-        Subgraph_SettlementBottom.PrimaryColor = RGB(255, 180, 0);
-        Subgraph_SettlementBottom.DrawZeros = false;
+        Subgraph_DayCloseBottom.Name = "Day Close Bottom";
+        Subgraph_DayCloseBottom.DrawStyle = DRAWSTYLE_FILL_RECTANGLE_BOTTOM;
+        Subgraph_DayCloseBottom.PrimaryColor = RGB(255, 180, 0);
+        Subgraph_DayCloseBottom.DrawZeros = false;
 
         //----------------------------------------------------------------------
         // Subgraph Configuration - Post-Close
@@ -219,24 +216,24 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
         Subgraph_PostCloseBottom.DrawZeros = false;
 
         //----------------------------------------------------------------------
-        // Subgraph Configuration - Overnight Pause
+        // Subgraph Configuration - Maintenance
         //----------------------------------------------------------------------
-        Subgraph_OvernightTop.Name = "Overnight Pause Top";
-        Subgraph_OvernightTop.DrawStyle = DRAWSTYLE_FILL_RECTANGLE_TOP;
-        Subgraph_OvernightTop.PrimaryColor = RGB(60, 60, 80);  // Dark Slate Blue
-        Subgraph_OvernightTop.DrawZeros = false;
+        Subgraph_MaintenanceTop.Name = "Maintenance Top";
+        Subgraph_MaintenanceTop.DrawStyle = DRAWSTYLE_FILL_RECTANGLE_TOP;
+        Subgraph_MaintenanceTop.PrimaryColor = RGB(60, 60, 80);  // Dark Slate Blue
+        Subgraph_MaintenanceTop.DrawZeros = false;
 
-        Subgraph_OvernightBottom.Name = "Overnight Pause Bottom";
-        Subgraph_OvernightBottom.DrawStyle = DRAWSTYLE_FILL_RECTANGLE_BOTTOM;
-        Subgraph_OvernightBottom.PrimaryColor = RGB(60, 60, 80);
-        Subgraph_OvernightBottom.DrawZeros = false;
+        Subgraph_MaintenanceBottom.Name = "Maintenance Bottom";
+        Subgraph_MaintenanceBottom.DrawStyle = DRAWSTYLE_FILL_RECTANGLE_BOTTOM;
+        Subgraph_MaintenanceBottom.PrimaryColor = RGB(60, 60, 80);
+        Subgraph_MaintenanceBottom.DrawZeros = false;
 
         //----------------------------------------------------------------------
         // Display Settings
         //----------------------------------------------------------------------
         Input_ShowLabels.Name = "Show Session Labels";
         Input_ShowLabels.SetYesNo(true);
-        Input_ShowLabels.SetDescription("Display text labels on the left side of each session band for easy identification.");
+        Input_ShowLabels.SetDescription("Display a label with a countdown at the left edge of each band.");
 
         Input_EnableClock.Name = "Enable Clock Display";
         Input_EnableClock.SetYesNo(true);
@@ -255,7 +252,7 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
         //----------------------------------------------------------------------
         Input_EnableNewYorkSession.Name = "== New York Session ==";
         Input_EnableNewYorkSession.SetYesNo(true);
-        Input_EnableNewYorkSession.SetDescription("Show New York (North American) session band. Primary US trading session.");
+        Input_EnableNewYorkSession.SetDescription("Show New York (North American) session band.");
 
         Input_NewYorkStart.Name = "  New York Start";
         Input_NewYorkStart.SetTime(HMS_TIME(8, 0, 0));  // 8:00 AM ET
@@ -274,7 +271,7 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
         //----------------------------------------------------------------------
         Input_EnableLondonSession.Name = "== London Session ==";
         Input_EnableLondonSession.SetYesNo(true);
-        Input_EnableLondonSession.SetDescription("Show London (European) session band. Breakout session, early morning trend often begins here.");
+        Input_EnableLondonSession.SetDescription("Show London (European) session band.");
 
         Input_LondonStart.Name = "  London Start";
         Input_LondonStart.SetTime(HMS_TIME(3, 0, 0));  // 3:00 AM ET
@@ -286,14 +283,14 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
 
         Input_LondonColor.Name = "  London Color";
         Input_LondonColor.SetColor(RGB(70, 130, 180));  // Steel Blue
-        Input_LondonColor.SetDescription("Color for London session band. Default: Steel blue (British finance).");
+        Input_LondonColor.SetDescription("Color for London session band. Default: Steel blue.");
 
         //----------------------------------------------------------------------
         // Tokyo Session (Asian Session)
         //----------------------------------------------------------------------
         Input_EnableTokyoSession.Name = "== Tokyo Session ==";
         Input_EnableTokyoSession.SetYesNo(true);
-        Input_EnableTokyoSession.SetDescription("Show Tokyo (Asian) session band. Consolidation session, overnight highs/lows often set here.");
+        Input_EnableTokyoSession.SetDescription("Show Tokyo (Asian) session band.");
 
         Input_TokyoStart.Name = "  Tokyo Start";
         Input_TokyoStart.SetTime(HMS_TIME(19, 0, 0));  // 7:00 PM ET
@@ -312,7 +309,7 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
         //----------------------------------------------------------------------
         Input_EnableSydneySession.Name = "== Sydney Session ==";
         Input_EnableSydneySession.SetYesNo(true);
-        Input_EnableSydneySession.SetDescription("Show Sydney session band. Quiet session, often start of week (Sunday evening ET).");
+        Input_EnableSydneySession.SetDescription("Show Sydney session band.");
 
         Input_SydneyStart.Name = "  Sydney Start";
         Input_SydneyStart.SetTime(HMS_TIME(17, 0, 0));  // 5:00 PM ET
@@ -324,42 +321,42 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
 
         Input_SydneyColor.Name = "  Sydney Color";
         Input_SydneyColor.SetColor(RGB(255, 140, 90));  // Warm Coral/Sunset
-        Input_SydneyColor.SetDescription("Color for Sydney session band. Default: Warm coral (sunrise/outback).");
+        Input_SydneyColor.SetDescription("Color for Sydney session band. Default: Warm coral.");
 
         //----------------------------------------------------------------------
         // CME Schedule
         //----------------------------------------------------------------------
         Input_EnableCMESchedule.Name = "== CME Schedule ==";
         Input_EnableCMESchedule.SetYesNo(true);
-        Input_EnableCMESchedule.SetDescription("Show CME end-of-day windows: Settlement, Post-Close, and Overnight Pause.");
+        Input_EnableCMESchedule.SetDescription("Show CME end-of-day windows: Day Close, Post-Close, and Maintenance.");
 
-        Input_SettlementHaltStart.Name = "  Settlement Start";
-        Input_SettlementHaltStart.SetTime(HMS_TIME(16, 15, 0));  // 4:15 PM ET
-        Input_SettlementHaltStart.SetDescription("CME settlement start. Default: 4:15 PM ET (CME: 3:15 PM CT).");
+        Input_DayCloseStart.Name = "  Day Close Start";
+        Input_DayCloseStart.SetTime(HMS_TIME(16, 15, 0));  // 4:15 PM ET
+        Input_DayCloseStart.SetDescription("Day Close start, when the equity index day session ends. Default: 4:15 PM ET (CME: 3:15 PM CT).");
 
-        Input_SettlementHaltEnd.Name = "  Settlement End / Post-Close Start";
-        Input_SettlementHaltEnd.SetTime(HMS_TIME(16, 30, 0));  // 4:30 PM ET
-        Input_SettlementHaltEnd.SetDescription("Settlement end, Post-Close start. Default: 4:30 PM ET (CME: 3:30 PM CT).");
+        Input_DayCloseEnd.Name = "  Day Close End / Post-Close Start";
+        Input_DayCloseEnd.SetTime(HMS_TIME(16, 30, 0));  // 4:30 PM ET
+        Input_DayCloseEnd.SetDescription("Day Close end, Post-Close start. Default: 4:30 PM ET (CME: 3:30 PM CT).");
 
-        Input_PostCloseEnd.Name = "  Post-Close End / Overnight Start";
+        Input_PostCloseEnd.Name = "  Post-Close End / Maintenance Start";
         Input_PostCloseEnd.SetTime(HMS_TIME(17, 0, 0));  // 5:00 PM ET
-        Input_PostCloseEnd.SetDescription("Post-Close end, Overnight pause start. Default: 5:00 PM ET (CME: 4:00 PM CT).");
+        Input_PostCloseEnd.SetDescription("Post-Close end, daily maintenance start. Default: 5:00 PM ET (CME: 4:00 PM CT).");
 
-        Input_OvernightPauseEnd.Name = "  Overnight Pause End";
-        Input_OvernightPauseEnd.SetTime(HMS_TIME(18, 0, 0));  // 6:00 PM ET
-        Input_OvernightPauseEnd.SetDescription("Overnight pause end, market reopens. Default: 6:00 PM ET (CME: 5:00 PM CT).");
+        Input_MaintenanceEnd.Name = "  Maintenance End";
+        Input_MaintenanceEnd.SetTime(HMS_TIME(18, 0, 0));  // 6:00 PM ET
+        Input_MaintenanceEnd.SetDescription("Maintenance end, market reopens. Default: 6:00 PM ET (CME: 5:00 PM CT).");
 
-        Input_SettlementColor.Name = "  Settlement Color";
-        Input_SettlementColor.SetColor(RGB(255, 180, 0));  // Amber/Warning Yellow
-        Input_SettlementColor.SetDescription("Color for Settlement band. Default: Warning amber.");
+        Input_DayCloseColor.Name = "  Day Close Color";
+        Input_DayCloseColor.SetColor(RGB(255, 180, 0));  // Amber/Warning Yellow
+        Input_DayCloseColor.SetDescription("Color for Day Close band. Default: Amber.");
 
         Input_PostCloseColor.Name = "  Post-Close Color";
         Input_PostCloseColor.SetColor(RGB(200, 120, 50));  // Muted Orange/Bronze
-        Input_PostCloseColor.SetDescription("Color for Post-Close band. Default: Bronze (winding down).");
+        Input_PostCloseColor.SetDescription("Color for Post-Close band. Default: Bronze.");
 
-        Input_OvernightColor.Name = "  Overnight Pause Color";
-        Input_OvernightColor.SetColor(RGB(60, 60, 80));  // Dark Slate Blue
-        Input_OvernightColor.SetDescription("Color for Overnight Pause band. Default: Dark slate (night).");
+        Input_MaintenanceColor.Name = "  Maintenance Color";
+        Input_MaintenanceColor.SetColor(RGB(60, 60, 80));  // Dark Slate Blue
+        Input_MaintenanceColor.SetDescription("Color for Maintenance band. Default: Dark slate.");
 
         return;
     }
@@ -381,12 +378,12 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
     Subgraph_LondonBottom.PrimaryColor = Input_LondonColor.GetColor();
     Subgraph_NewYorkTop.PrimaryColor = Input_NewYorkColor.GetColor();
     Subgraph_NewYorkBottom.PrimaryColor = Input_NewYorkColor.GetColor();
-    Subgraph_SettlementTop.PrimaryColor = Input_SettlementColor.GetColor();
-    Subgraph_SettlementBottom.PrimaryColor = Input_SettlementColor.GetColor();
+    Subgraph_DayCloseTop.PrimaryColor = Input_DayCloseColor.GetColor();
+    Subgraph_DayCloseBottom.PrimaryColor = Input_DayCloseColor.GetColor();
     Subgraph_PostCloseTop.PrimaryColor = Input_PostCloseColor.GetColor();
     Subgraph_PostCloseBottom.PrimaryColor = Input_PostCloseColor.GetColor();
-    Subgraph_OvernightTop.PrimaryColor = Input_OvernightColor.GetColor();
-    Subgraph_OvernightBottom.PrimaryColor = Input_OvernightColor.GetColor();
+    Subgraph_MaintenanceTop.PrimaryColor = Input_MaintenanceColor.GetColor();
+    Subgraph_MaintenanceBottom.PrimaryColor = Input_MaintenanceColor.GetColor();
 
     //--------------------------------------------------------------------------
     // Read Session Times from Inputs
@@ -401,10 +398,10 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
     int NewYorkEnd = Input_NewYorkEnd.GetTime();
 
     // CME Schedule times
-    int SettlementHaltStart = Input_SettlementHaltStart.GetTime();
-    int SettlementHaltEnd = Input_SettlementHaltEnd.GetTime();
+    int DayCloseStart = Input_DayCloseStart.GetTime();
+    int DayCloseEnd = Input_DayCloseEnd.GetTime();
     int PostCloseEnd = Input_PostCloseEnd.GetTime();
-    int OvernightPauseEnd = Input_OvernightPauseEnd.GetTime();
+    int MaintenanceEnd = Input_MaintenanceEnd.GetTime();
 
     //--------------------------------------------------------------------------
     // Helper Lambda: Check if time is within a session (handles midnight crossing)
@@ -437,65 +434,75 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
     };
 
     //--------------------------------------------------------------------------
+    // Helper Lambdas: Countdowns in seconds, wrapping past midnight
+    //--------------------------------------------------------------------------
+    auto GetSecondsUntilEnd = [](int Now, int SessionEnd) -> int
+    {
+        return (SessionEnd > Now) ? SessionEnd - Now : (86400 - Now) + SessionEnd;
+    };
+
+    auto GetSecondsUntilStart = [](int Now, int SessionStart) -> int
+    {
+        return (SessionStart > Now) ? SessionStart - Now : (86400 - Now) + SessionStart;
+    };
+
+    //--------------------------------------------------------------------------
+    // Helper Lambda: Format a duration as H:MM:SS or M:SS
+    //--------------------------------------------------------------------------
+    auto FormatDuration = [](int Seconds) -> SCString
+    {
+        int Hours = Seconds / 3600;
+        int Minutes = (Seconds % 3600) / 60;
+        int Secs = Seconds % 60;
+
+        SCString Result;
+        if (Hours > 0)
+            Result.Format("%d:%02d:%02d", Hours, Minutes, Secs);
+        else
+            Result.Format("%d:%02d", Minutes, Secs);
+        return Result;
+    };
+
+    //--------------------------------------------------------------------------
+    // Helper Lambda: Current date-time in the chart's time zone
+    // Bar times are in the chart's time zone, but sc.CurrentSystemDateTime uses the
+    // Global Settings time zone, so build "now" from UTC instead. Replay time is
+    // already in the chart's time zone.
+    //--------------------------------------------------------------------------
+    auto GetNowInChartTimeZone = [&sc]() -> SCDateTime
+    {
+        if (sc.IsReplayRunning())
+            return sc.CurrentDateTimeForReplay;
+
+        SCDateTime NowUTC;
+        NowUTC.SetFromUNIXTimeInSeconds(time(nullptr));
+        return sc.ConvertDateTimeUTCToChartTimeZone(NowUTC);
+    };
+
+    //--------------------------------------------------------------------------
+    // Helper Lambda: Bar length in seconds for time-based bars, 0 for tick,
+    // volume, range and daily bars
+    //--------------------------------------------------------------------------
+    auto GetSecondsPerBar = [&sc]() -> int
+    {
+        n_ACSIL::s_BarPeriod BarPeriod;
+        sc.GetBarPeriodParameters(BarPeriod);
+
+        if (BarPeriod.ChartDataType == INTRADAY_DATA &&
+            BarPeriod.IntradayChartBarPeriodType == IBPT_DAYS_MINS_SECS)
+            return BarPeriod.IntradayChartBarPeriodParameter1;
+
+        return 0;
+    };
+
+    //--------------------------------------------------------------------------
     // Build Dynamic Header (sc.GraphName) with Session Info (on last bar only)
     //--------------------------------------------------------------------------
     if (sc.Index == sc.ArraySize - 1)
     {
-        // Use replay time when in replay mode, otherwise use system time
-        SCDateTime CurrentDateTime;
-        if (sc.IsReplayRunning())
-            CurrentDateTime = sc.CurrentDateTimeForReplay;
-        else
-            CurrentDateTime = sc.CurrentSystemDateTime;
-
+        // Replay time in bar replay, otherwise the system clock in the chart's time zone
+        SCDateTime CurrentDateTime = GetNowInChartTimeZone();
         int CurrentTime = CurrentDateTime.GetTimeInSeconds();
-
-        // Helper to calculate time remaining until session end
-        auto GetSecondsUntilEnd = [](int CurrentTime, int SessionEnd) -> int
-        {
-            if (SessionEnd > CurrentTime)
-            {
-                return SessionEnd - CurrentTime;
-            }
-            else
-            {
-                // Session end is tomorrow (crosses midnight)
-                return (86400 - CurrentTime) + SessionEnd;
-            }
-        };
-
-        // Helper to format remaining time as H:MM:SS or M:SS
-        auto FormatRemaining = [](int Seconds) -> SCString
-        {
-            int Hours = Seconds / 3600;
-            int Minutes = (Seconds % 3600) / 60;
-            int Secs = Seconds % 60;
-
-            SCString Result;
-            if (Hours > 0)
-            {
-                Result.Format("%d:%02d:%02d", Hours, Minutes, Secs);
-            }
-            else
-            {
-                Result.Format("%d:%02d", Minutes, Secs);
-            }
-            return Result;
-        };
-
-        // Helper to calculate seconds until a session starts
-        auto GetSecondsUntilStart = [](int CurrentTime, int SessionStart) -> int
-        {
-            if (SessionStart > CurrentTime)
-            {
-                return SessionStart - CurrentTime;
-            }
-            else
-            {
-                // Session start is tomorrow
-                return (86400 - CurrentTime) + SessionStart;
-            }
-        };
 
         // Start building the header string with study name
         SCString HeaderText = "Market Schedule";
@@ -511,8 +518,7 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
         //----------------------------------------------------------------------
         if (Input_EnableClock.GetYesNo())
         {
-            // Use replay-aware time (CurrentDateTime already set above)
-            int TimeInSeconds = CurrentDateTime.GetTimeInSeconds();
+            int TimeInSeconds = CurrentTime;
             int Hours = TimeInSeconds / 3600;
             int Minutes = (TimeInSeconds % 3600) / 60;
             int Seconds = TimeInSeconds % 60;
@@ -548,15 +554,15 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
                             IsWithinSession(CurrentTime, NewYorkStart, NewYorkEnd);
 
         // CME events
-        bool SettlementActive = Input_EnableCMESchedule.GetYesNo() &&
-                               IsWithinSession(CurrentTime, SettlementHaltStart, SettlementHaltEnd);
+        bool DayCloseActive = Input_EnableCMESchedule.GetYesNo() &&
+                               IsWithinSession(CurrentTime, DayCloseStart, DayCloseEnd);
         bool PostCloseActive = Input_EnableCMESchedule.GetYesNo() &&
-                              IsWithinSession(CurrentTime, SettlementHaltEnd, PostCloseEnd);
-        bool OvernightActive = Input_EnableCMESchedule.GetYesNo() &&
-                              IsWithinSession(CurrentTime, PostCloseEnd, OvernightPauseEnd);
+                              IsWithinSession(CurrentTime, DayCloseEnd, PostCloseEnd);
+        bool MaintenanceActive = Input_EnableCMESchedule.GetYesNo() &&
+                              IsWithinSession(CurrentTime, PostCloseEnd, MaintenanceEnd);
 
         bool AnySessionActive = SydneyActive || TokyoActive || LondonActive || NewYorkActive ||
-                               SettlementActive || PostCloseActive || OvernightActive;
+                               DayCloseActive || PostCloseActive || MaintenanceActive;
 
         HeaderText += " | Active: ";
 
@@ -575,7 +581,7 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
                 SessionText.Format("Sydney %s - %s (%s left)",
                     FormatTimeOfDay(SydneyStart).GetChars(),
                     FormatTimeOfDay(SydneyEnd).GetChars(),
-                    FormatRemaining(GetSecondsUntilEnd(CurrentTime, SydneyEnd)).GetChars());
+                    FormatDuration(GetSecondsUntilEnd(CurrentTime, SydneyEnd)).GetChars());
                 HeaderText += SessionText;
                 FirstActive = false;
             }
@@ -587,7 +593,7 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
                 SessionText.Format("Tokyo %s - %s (%s left)",
                     FormatTimeOfDay(TokyoStart).GetChars(),
                     FormatTimeOfDay(TokyoEnd).GetChars(),
-                    FormatRemaining(GetSecondsUntilEnd(CurrentTime, TokyoEnd)).GetChars());
+                    FormatDuration(GetSecondsUntilEnd(CurrentTime, TokyoEnd)).GetChars());
                 HeaderText += SessionText;
                 FirstActive = false;
             }
@@ -599,7 +605,7 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
                 SessionText.Format("London %s - %s (%s left)",
                     FormatTimeOfDay(LondonStart).GetChars(),
                     FormatTimeOfDay(LondonEnd).GetChars(),
-                    FormatRemaining(GetSecondsUntilEnd(CurrentTime, LondonEnd)).GetChars());
+                    FormatDuration(GetSecondsUntilEnd(CurrentTime, LondonEnd)).GetChars());
                 HeaderText += SessionText;
                 FirstActive = false;
             }
@@ -611,20 +617,20 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
                 SessionText.Format("New York %s - %s (%s left)",
                     FormatTimeOfDay(NewYorkStart).GetChars(),
                     FormatTimeOfDay(NewYorkEnd).GetChars(),
-                    FormatRemaining(GetSecondsUntilEnd(CurrentTime, NewYorkEnd)).GetChars());
+                    FormatDuration(GetSecondsUntilEnd(CurrentTime, NewYorkEnd)).GetChars());
                 HeaderText += SessionText;
                 FirstActive = false;
             }
 
-            if (SettlementActive)
+            if (DayCloseActive)
             {
                 if (!FirstActive) HeaderText += ", ";
-                int SecsRemaining = GetSecondsUntilEnd(CurrentTime, SettlementHaltEnd);
+                int SecsRemaining = GetSecondsUntilEnd(CurrentTime, DayCloseEnd);
                 SCString EventText;
-                EventText.Format("Settlement %s - %s (%s left)",
-                    FormatTimeOfDay(SettlementHaltStart).GetChars(),
-                    FormatTimeOfDay(SettlementHaltEnd).GetChars(),
-                    FormatRemaining(SecsRemaining).GetChars());
+                EventText.Format("Day Close %s - %s (%s left)",
+                    FormatTimeOfDay(DayCloseStart).GetChars(),
+                    FormatTimeOfDay(DayCloseEnd).GetChars(),
+                    FormatDuration(SecsRemaining).GetChars());
                 HeaderText += EventText;
                 FirstActive = false;
             }
@@ -635,22 +641,22 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
                 int SecsRemaining = GetSecondsUntilEnd(CurrentTime, PostCloseEnd);
                 SCString EventText;
                 EventText.Format("Post-Close %s - %s (%s left)",
-                    FormatTimeOfDay(SettlementHaltEnd).GetChars(),
+                    FormatTimeOfDay(DayCloseEnd).GetChars(),
                     FormatTimeOfDay(PostCloseEnd).GetChars(),
-                    FormatRemaining(SecsRemaining).GetChars());
+                    FormatDuration(SecsRemaining).GetChars());
                 HeaderText += EventText;
                 FirstActive = false;
             }
 
-            if (OvernightActive)
+            if (MaintenanceActive)
             {
                 if (!FirstActive) HeaderText += ", ";
-                int SecsRemaining = GetSecondsUntilEnd(CurrentTime, OvernightPauseEnd);
+                int SecsRemaining = GetSecondsUntilEnd(CurrentTime, MaintenanceEnd);
                 SCString EventText;
-                EventText.Format("Overnight %s - %s (%s left)",
+                EventText.Format("Maintenance %s - %s (%s left)",
                     FormatTimeOfDay(PostCloseEnd).GetChars(),
-                    FormatTimeOfDay(OvernightPauseEnd).GetChars(),
-                    FormatRemaining(SecsRemaining).GetChars());
+                    FormatTimeOfDay(MaintenanceEnd).GetChars(),
+                    FormatDuration(SecsRemaining).GetChars());
                 HeaderText += EventText;
                 FirstActive = false;
             }
@@ -703,25 +709,25 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
             }
 
             // CME events
-            if (Input_EnableCMESchedule.GetYesNo() && !SettlementActive)
+            if (Input_EnableCMESchedule.GetYesNo() && !DayCloseActive)
             {
-                int SecsUntil = GetSecondsUntilStart(CurrentTime, SettlementHaltStart);
+                int SecsUntil = GetSecondsUntilStart(CurrentTime, DayCloseStart);
                 if (SecsUntil < MinSecondsUntil) MinSecondsUntil = SecsUntil;
-                NextSessions[NextSessionCount++] = {"Settlement", SecsUntil, SettlementHaltStart, SettlementHaltEnd};
+                NextSessions[NextSessionCount++] = {"Day Close", SecsUntil, DayCloseStart, DayCloseEnd};
             }
 
             if (Input_EnableCMESchedule.GetYesNo() && !PostCloseActive)
             {
-                int SecsUntil = GetSecondsUntilStart(CurrentTime, SettlementHaltEnd);
+                int SecsUntil = GetSecondsUntilStart(CurrentTime, DayCloseEnd);
                 if (SecsUntil < MinSecondsUntil) MinSecondsUntil = SecsUntil;
-                NextSessions[NextSessionCount++] = {"Post-Close", SecsUntil, SettlementHaltEnd, PostCloseEnd};
+                NextSessions[NextSessionCount++] = {"Post-Close", SecsUntil, DayCloseEnd, PostCloseEnd};
             }
 
-            if (Input_EnableCMESchedule.GetYesNo() && !OvernightActive)
+            if (Input_EnableCMESchedule.GetYesNo() && !MaintenanceActive)
             {
                 int SecsUntil = GetSecondsUntilStart(CurrentTime, PostCloseEnd);
                 if (SecsUntil < MinSecondsUntil) MinSecondsUntil = SecsUntil;
-                NextSessions[NextSessionCount++] = {"Overnight", SecsUntil, PostCloseEnd, OvernightPauseEnd};
+                NextSessions[NextSessionCount++] = {"Maintenance", SecsUntil, PostCloseEnd, MaintenanceEnd};
             }
 
             // Display all sessions that share the minimum time
@@ -740,7 +746,7 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
                             NextSessions[i].Name,
                             FormatTimeOfDay(NextSessions[i].Start).GetChars(),
                             FormatTimeOfDay(NextSessions[i].End).GetChars(),
-                            FormatRemaining(NextSessions[i].SecondsUntil).GetChars());
+                            FormatDuration(NextSessions[i].SecondsUntil).GetChars());
                         HeaderText += NextText;
                         FirstNext = false;
                     }
@@ -753,20 +759,22 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
         //----------------------------------------------------------------------
         if (Input_EnableBarCountdown.GetYesNo())
         {
-            int SecondsPerBar = sc.SecondsPerBar;
+            const int SecondsPerBar = GetSecondsPerBar();
 
             // Only show countdown for time-based charts
             if (SecondsPerBar > 0)
             {
-                // Use replay-aware time (CurrentDateTime already set above)
                 SCDateTime BarStartTime = sc.BaseDateTimeIn[sc.ArraySize - 1];
 
+                // The small offset keeps floating-point error from dropping a whole second
                 double ElapsedDays = CurrentDateTime.GetAsDouble() - BarStartTime.GetAsDouble();
-                int ElapsedSeconds = static_cast<int>(ElapsedDays * 86400.0);
+                int ElapsedSeconds = static_cast<int>(ElapsedDays * 86400.0 + 0.001);
 
                 int RemainingSeconds = SecondsPerBar - ElapsedSeconds;
                 if (RemainingSeconds < 0)
                     RemainingSeconds = 0;
+                if (RemainingSeconds > SecondsPerBar)
+                    RemainingSeconds = SecondsPerBar;
 
                 int CountdownHours = RemainingSeconds / 3600;
                 int CountdownMinutes = (RemainingSeconds % 3600) / 60;
@@ -809,13 +817,13 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
 
     // Gap at level 5-6 separates trading sessions from CME schedule
 
-    // CME Schedule (upper section, top to bottom: Settlement, Post-Close, Overnight)
-    const float OVERNIGHT_BOTTOM = 6.0f;
-    const float OVERNIGHT_TOP = 7.0f;
+    // CME Schedule (upper section, top to bottom: Day Close, Post-Close, Maintenance)
+    const float MAINTENANCE_BOTTOM = 6.0f;
+    const float MAINTENANCE_TOP = 7.0f;
     const float POSTCLOSE_BOTTOM = 7.0f;
     const float POSTCLOSE_TOP = 8.0f;
-    const float SETTLEMENT_BOTTOM = 8.0f;
-    const float SETTLEMENT_TOP = 9.0f;
+    const float DAYCLOSE_BOTTOM = 8.0f;
+    const float DAYCLOSE_TOP = 9.0f;
 
     //--------------------------------------------------------------------------
     // Get Current Bar Time
@@ -881,54 +889,50 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
 
     //--------------------------------------------------------------------------
     // Render CME Schedule Bands
-    // Note: CME markets are closed during these periods, so no bar data exists.
-    // We render on the LAST bar before each period starts so the ribbon is visible.
+    // Bars print through Day Close and Post-Close, so those bands follow bar time.
+    // The market is closed during Maintenance and no bars print, so that band is
+    // also drawn on the last bar before it.
     //--------------------------------------------------------------------------
     if (Input_EnableCMESchedule.GetYesNo())
     {
-        // Get next bar's time (if exists) to check if we're the last bar before a period
-        int NextBarTime = -1;
-        if (sc.Index < sc.ArraySize - 1)
+        // True when this bar is the last one before the next Maintenance window starts
+        auto IsLastBarBeforeMaintenance = [&]() -> bool
         {
-            NextBarTime = sc.BaseDateTimeIn[sc.Index + 1].GetTimeInSeconds();
-        }
+            SCDateTime BarDateTime = sc.BaseDateTimeIn[sc.Index];
 
-        // Helper: Check if this bar is the last one before a given start time
-        // Returns true if current bar is before start AND next bar is at or after start
-        auto IsLastBarBefore = [&](int PeriodStart) -> bool
-        {
-            if (BarTime < PeriodStart)
-            {
-                // Check if next bar jumps past or to the period start
-                if (NextBarTime == -1)
-                {
-                    // Last bar in chart: mark it only when it runs up to the period start,
-                    // so live bars are not flagged early and left stale once new bars arrive
-                    return sc.SecondsPerBar > 0 && BarTime + sc.SecondsPerBar >= PeriodStart;
-                }
-                return (NextBarTime >= PeriodStart);
-            }
-            return false;
+            // Next start of the window at or after this bar, using full dates so a
+            // window that starts at or just after midnight is still found
+            SCDateTime WindowStart(BarDateTime.GetDate(), PostCloseEnd);
+            if (BarTime >= PostCloseEnd)
+                WindowStart.AddDays(1);
+
+            if (sc.Index < sc.ArraySize - 1)
+                return sc.BaseDateTimeIn[sc.Index + 1] >= WindowStart;
+
+            // Live last bar: mark it only once it runs up to the window
+            const int SecondsPerBar = GetSecondsPerBar();
+            if (SecondsPerBar <= 0)
+                return false;
+
+            SCDateTime BarEnd = BarDateTime;
+            BarEnd.AddSeconds(SecondsPerBar);
+            return BarEnd >= WindowStart;
         };
 
-        // Settlement (SettlementHaltStart to SettlementHaltEnd)
-        // Show on bars during the period OR on the last bar before the period
-        if (IsWithinSession(BarTime, SettlementHaltStart, SettlementHaltEnd) ||
-            IsLastBarBefore(SettlementHaltStart))
+        // Day Close (DayCloseStart to DayCloseEnd)
+        if (IsWithinSession(BarTime, DayCloseStart, DayCloseEnd))
         {
-            Subgraph_SettlementTop[sc.Index] = SETTLEMENT_TOP;
-            Subgraph_SettlementBottom[sc.Index] = SETTLEMENT_BOTTOM;
+            Subgraph_DayCloseTop[sc.Index] = DAYCLOSE_TOP;
+            Subgraph_DayCloseBottom[sc.Index] = DAYCLOSE_BOTTOM;
         }
         else
         {
-            Subgraph_SettlementTop[sc.Index] = SETTLEMENT_BOTTOM;
-            Subgraph_SettlementBottom[sc.Index] = SETTLEMENT_BOTTOM;
+            Subgraph_DayCloseTop[sc.Index] = DAYCLOSE_BOTTOM;
+            Subgraph_DayCloseBottom[sc.Index] = DAYCLOSE_BOTTOM;
         }
 
-        // Post-Close (SettlementHaltEnd to PostCloseEnd)
-        // Show on bars during the period OR on the last bar before the period
-        if (IsWithinSession(BarTime, SettlementHaltEnd, PostCloseEnd) ||
-            IsLastBarBefore(SettlementHaltEnd))
+        // Post-Close (DayCloseEnd to PostCloseEnd)
+        if (IsWithinSession(BarTime, DayCloseEnd, PostCloseEnd))
         {
             Subgraph_PostCloseTop[sc.Index] = POSTCLOSE_TOP;
             Subgraph_PostCloseBottom[sc.Index] = POSTCLOSE_BOTTOM;
@@ -939,29 +943,28 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
             Subgraph_PostCloseBottom[sc.Index] = POSTCLOSE_BOTTOM;
         }
 
-        // Overnight Pause (PostCloseEnd to OvernightPauseEnd)
-        // Show on bars during the period OR on the last bar before the period
-        if (IsWithinSession(BarTime, PostCloseEnd, OvernightPauseEnd) ||
-            IsLastBarBefore(PostCloseEnd))
+        // Maintenance (PostCloseEnd to MaintenanceEnd), or the last bar before it
+        if (IsWithinSession(BarTime, PostCloseEnd, MaintenanceEnd) ||
+            IsLastBarBeforeMaintenance())
         {
-            Subgraph_OvernightTop[sc.Index] = OVERNIGHT_TOP;
-            Subgraph_OvernightBottom[sc.Index] = OVERNIGHT_BOTTOM;
+            Subgraph_MaintenanceTop[sc.Index] = MAINTENANCE_TOP;
+            Subgraph_MaintenanceBottom[sc.Index] = MAINTENANCE_BOTTOM;
         }
         else
         {
-            Subgraph_OvernightTop[sc.Index] = OVERNIGHT_BOTTOM;
-            Subgraph_OvernightBottom[sc.Index] = OVERNIGHT_BOTTOM;
+            Subgraph_MaintenanceTop[sc.Index] = MAINTENANCE_BOTTOM;
+            Subgraph_MaintenanceBottom[sc.Index] = MAINTENANCE_BOTTOM;
         }
     }
     else
     {
         // CME Schedule disabled - hide all CME bands
-        Subgraph_SettlementTop[sc.Index] = SETTLEMENT_BOTTOM;
-        Subgraph_SettlementBottom[sc.Index] = SETTLEMENT_BOTTOM;
+        Subgraph_DayCloseTop[sc.Index] = DAYCLOSE_BOTTOM;
+        Subgraph_DayCloseBottom[sc.Index] = DAYCLOSE_BOTTOM;
         Subgraph_PostCloseTop[sc.Index] = POSTCLOSE_BOTTOM;
         Subgraph_PostCloseBottom[sc.Index] = POSTCLOSE_BOTTOM;
-        Subgraph_OvernightTop[sc.Index] = OVERNIGHT_BOTTOM;
-        Subgraph_OvernightBottom[sc.Index] = OVERNIGHT_BOTTOM;
+        Subgraph_MaintenanceTop[sc.Index] = MAINTENANCE_BOTTOM;
+        Subgraph_MaintenanceBottom[sc.Index] = MAINTENANCE_BOTTOM;
     }
 
     //--------------------------------------------------------------------------
@@ -977,64 +980,10 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
 
         SCDateTime LabelDateTime = sc.BaseDateTimeIn[FirstVisibleBar];
 
-        // Get current time for calculating remaining/until times
-        // Use replay time when in replay mode, otherwise use system time
-        SCDateTime LabelCurrentDateTime;
-        if (sc.IsReplayRunning())
-            LabelCurrentDateTime = sc.CurrentDateTimeForReplay;
-        else
-            LabelCurrentDateTime = sc.CurrentSystemDateTime;
-        int CurrentTime = LabelCurrentDateTime.GetTimeInSeconds();
+        int CurrentTime = GetNowInChartTimeZone().GetTimeInSeconds();
 
-        // Unique line numbers for label drawing tools
-        const int LABEL_BASE = 49000;
-
-        // Helper lambda to format time duration as H:MM:SS or M:SS
-        auto FormatDuration = [](int Seconds) -> SCString
-        {
-            int Hours = Seconds / 3600;
-            int Minutes = (Seconds % 3600) / 60;
-            int Secs = Seconds % 60;
-
-            SCString Result;
-            if (Hours > 0)
-            {
-                Result.Format("%d:%02d:%02d", Hours, Minutes, Secs);
-            }
-            else
-            {
-                Result.Format("%d:%02d", Minutes, Secs);
-            }
-            return Result;
-        };
-
-        // Helper lambda to calculate seconds until session end (when in session)
-        auto GetSecondsUntilEnd = [](int CurrentTime, int SessionEnd) -> int
-        {
-            if (SessionEnd > CurrentTime)
-            {
-                return SessionEnd - CurrentTime;
-            }
-            else
-            {
-                // Session end is tomorrow (crosses midnight)
-                return (86400 - CurrentTime) + SessionEnd;
-            }
-        };
-
-        // Helper lambda to calculate seconds until session start (when not in session)
-        auto GetSecondsUntilStart = [](int CurrentTime, int SessionStart) -> int
-        {
-            if (SessionStart > CurrentTime)
-            {
-                return SessionStart - CurrentTime;
-            }
-            else
-            {
-                // Session start is tomorrow
-                return (86400 - CurrentTime) + SessionStart;
-            }
-        };
+        // Line numbers for the label drawings, unique per study instance on the chart
+        const int LabelLineBase = 49000 + sc.StudyGraphInstanceID * 10;
 
         // Helper lambda to draw a label with dynamic time info
         auto DrawLabelWithTime = [&](const char* SessionName, float YMiddle, int LineOffset,
@@ -1071,54 +1020,7 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
             Tool.Text = LabelText;
             Tool.TextAlignment = DT_LEFT | DT_VCENTER;
             Tool.AddMethod = UTAM_ADD_OR_ADJUST;
-            Tool.LineNumber = LABEL_BASE + LineOffset;
-            Tool.Region = sc.GraphRegion;
-
-            sc.UseTool(Tool);
-        };
-
-        // Helper for CME schedule events
-        auto DrawCMELabelWithTime = [&](const char* SessionName, float YMiddle, int LineOffset,
-                                        int EventStart, int EventEnd) -> void
-        {
-            bool InEvent = IsWithinSession(CurrentTime, EventStart, EventEnd);
-            SCString LabelText;
-
-            if (InEvent)
-            {
-                int SecondsRemaining = GetSecondsUntilEnd(CurrentTime, EventEnd);
-                SCString Duration = FormatDuration(SecondsRemaining);
-                LabelText.Format("%s (%s left)", SessionName, Duration.GetChars());
-            }
-            else
-            {
-                int SecondsUntil;
-                if (EventStart > CurrentTime)
-                {
-                    SecondsUntil = EventStart - CurrentTime;
-                }
-                else
-                {
-                    // Event is tomorrow
-                    SecondsUntil = (86400 - CurrentTime) + EventStart;
-                }
-                SCString Duration = FormatDuration(SecondsUntil);
-                LabelText.Format("%s (in %s)", SessionName, Duration.GetChars());
-            }
-
-            s_UseTool Tool;
-            Tool.Clear();
-            Tool.ChartNumber = sc.ChartNumber;
-            Tool.DrawingType = DRAWING_TEXT;
-            Tool.BeginDateTime = LabelDateTime;
-            Tool.BeginValue = YMiddle;
-            Tool.Color = RGB(255, 255, 255);  // White for visibility
-            Tool.FontSize = 9;
-            Tool.FontBold = true;
-            Tool.Text = LabelText;
-            Tool.TextAlignment = DT_LEFT | DT_VCENTER;
-            Tool.AddMethod = UTAM_ADD_OR_ADJUST;
-            Tool.LineNumber = LABEL_BASE + LineOffset;
+            Tool.LineNumber = LabelLineBase + LineOffset;
             Tool.Region = sc.GraphRegion;
 
             sc.UseTool(Tool);
@@ -1137,12 +1039,12 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
         // Draw CME schedule labels with dynamic time info
         if (Input_EnableCMESchedule.GetYesNo())
         {
-            DrawCMELabelWithTime("Settlement", (SETTLEMENT_TOP + SETTLEMENT_BOTTOM) / 2.0f, 4,
-                                 SettlementHaltStart, SettlementHaltEnd);
-            DrawCMELabelWithTime("Post-Close", (POSTCLOSE_TOP + POSTCLOSE_BOTTOM) / 2.0f, 5,
-                                 SettlementHaltEnd, PostCloseEnd);
-            DrawCMELabelWithTime("Overnight", (OVERNIGHT_TOP + OVERNIGHT_BOTTOM) / 2.0f, 6,
-                                 PostCloseEnd, OvernightPauseEnd);
+            DrawLabelWithTime("Day Close", (DAYCLOSE_TOP + DAYCLOSE_BOTTOM) / 2.0f, 4,
+                              true, DayCloseStart, DayCloseEnd);
+            DrawLabelWithTime("Post-Close", (POSTCLOSE_TOP + POSTCLOSE_BOTTOM) / 2.0f, 5,
+                              true, DayCloseEnd, PostCloseEnd);
+            DrawLabelWithTime("Maintenance", (MAINTENANCE_TOP + MAINTENANCE_BOTTOM) / 2.0f, 6,
+                              true, PostCloseEnd, MaintenanceEnd);
         }
     }
 }
