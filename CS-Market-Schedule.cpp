@@ -5,8 +5,8 @@
 //
 // This indicator displays trading sessions and market schedule information in its own
 // dedicated chart region. It visualizes the current trading session (Sydney, Tokyo,
-// London, New York), historical sessions extending back through all available chart
-// bars, and projects sessions 24 hours into the future.
+// London, New York) and its history across every loaded bar, with live countdowns
+// to the end of each active session and the start of the next.
 //
 // Trading Sessions (defaults in US Eastern Time):
 // - Sydney Session: 5:00 PM - 2:00 AM ET (crosses midnight)
@@ -68,8 +68,7 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
     SCInputRef Input_ShowLabels = sc.Input[0];
     SCInputRef Input_EnableClock = sc.Input[1];
     SCInputRef Input_ClockTimezoneLabel = sc.Input[2];
-    SCInputRef Input_ClockTextColor = sc.Input[3];
-    SCInputRef Input_ClockBackgroundColor = sc.Input[4];
+    // Inputs 3 and 4 are retired; their slots stay empty so saved settings keep their order
     SCInputRef Input_EnableBarCountdown = sc.Input[5];
 
     //--------------------------------------------------------------------------
@@ -246,14 +245,6 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
         Input_ClockTimezoneLabel.Name = "  Clock Timezone Label";
         Input_ClockTimezoneLabel.SetString("ET");
         Input_ClockTimezoneLabel.SetDescription("Timezone abbreviation to display (e.g., ET, CT, MT, PT, UTC).");
-
-        Input_ClockTextColor.Name = "  Clock Text Color";
-        Input_ClockTextColor.SetColor(RGB(0, 0, 0));  // Black
-        Input_ClockTextColor.SetDescription("Color for clock text.");
-
-        Input_ClockBackgroundColor.Name = "  Clock Background Color";
-        Input_ClockBackgroundColor.SetColor(RGB(255, 255, 255));  // White
-        Input_ClockBackgroundColor.SetDescription("Background color for clock display.");
 
         Input_EnableBarCountdown.Name = "Enable Bar Countdown";
         Input_EnableBarCountdown.SetYesNo(true);
