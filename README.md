@@ -78,7 +78,7 @@ for each of its three windows.
 
 - **Bands:** Each lane is a pair of fill-rectangle subgraphs on a fixed 0 to 10 scale. A bar inside a window gets a full-height band, and a bar outside it gets a zero-height one
 - **Window test:** A bar belongs to a window when its time of day is at or after the start and before the end. When the start is later than the end, the window wraps past midnight. A window whose start equals its end never opens
-- **Closed market:** No bars print during the Maintenance break, so the study also marks the last bar before it. It compares full dates, so a break that starts at midnight is still found
+- **Closed market:** No bars print during the Maintenance break, so the study also marks the last bar before it when that bar ends within 15 minutes of the break. It compares full dates, so a break that starts at midnight is still found
 - **Clock:** Bar times are in the chart's time zone, so "now" is the system clock converted from UTC to that zone, or the replay time during bar replay
 - **Header and labels:** On the newest bar the study rebuilds the region name and redraws the lane labels at the first visible bar. `UpdateAlways` keeps them ticking between trades
 
@@ -87,5 +87,6 @@ for each of its three windows.
 - **Fixed clock times:** Sessions are set in one time zone and do not follow other countries' clock changes. London and New York agree except for a few weeks each spring and autumn. Tokyo moves an hour against Eastern Time at each US clock change, and Sydney up to two hours over a year
 - **No calendar:** Weekends and exchange holidays are not known, so the header keeps counting on days the market is closed
 - **Day Close:** The default window is 3:15 to 3:30 PM CT, just after the conventional equity index day session. CME halted trading there until June 2021, and trading now runs through it
-- **Intraday charts:** On daily and longer bars every bar sits at midnight and falls inside the overnight sessions
-- **Tick, volume and range bars:** The bar countdown is hidden, and a live bar is not marked for the Maintenance break until the next bar prints
+- **Intraday charts:** On daily and longer bars every bar sits at midnight, falls inside the overnight sessions and is marked for the Maintenance break
+- **Tick, volume and range bars:** The bar countdown is hidden. Any bar followed by a gap over the Maintenance break is marked, and a live bar waits for the next bar to print
+- **Long bars:** Bands follow each bar's start time, so a bar longer than a window can skip it, such as Day Close on 30-minute bars

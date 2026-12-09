@@ -512,7 +512,6 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
     //--------------------------------------------------------------------------
     if (sc.Index == sc.ArraySize - 1)
     {
-
         // Start building the header string with study name
         SCString HeaderText = "Market Schedule";
 
@@ -907,6 +906,10 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
         // True when this bar is the last one before the next Maintenance window starts
         auto IsLastBarBeforeMaintenance = [&]() -> bool
         {
+            // A window whose start equals its end never opens
+            if (PostCloseEnd == MaintenanceEnd)
+                return false;
+
             SCDateTime BarDateTime = sc.BaseDateTimeIn[sc.Index];
 
             // Next start of the window at or after this bar, using full dates so a
@@ -915,20 +918,36 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
             if (BarTime >= PostCloseEnd)
                 WindowStart.AddDays(1);
 
-            // On time-based bars the bar must also run up to the window, so a gap
-            // that starts well before the break (such as a day-session chart) is skipped
+            if (sc.Index < sc.ArraySize - 1)
+            {
+                // A later bar at the window start is inside the window itself
+                if (!(sc.BaseDateTimeIn[sc.Index + 1] > WindowStart))
+                    return false;
+
+                // On time-based bars, allow up to 15 quiet minutes before the break,
+                // since bars with no trades are skipped, but not a gap that opens
+                // well before it, such as the end of a day-session chart
+                const int SecondsPerBar = GetSecondsPerBar();
+                if (SecondsPerBar > 0)
+                {
+                    SCDateTime Cutoff = BarDateTime;
+                    Cutoff.AddSeconds(SecondsPerBar);
+                    Cutoff.AddMinutes(15);
+                    if (Cutoff < WindowStart)
+                        return false;
+                }
+                return true;
+            }
+
+            // Live last bar: mark it once it runs up to the window. Tick, volume and
+            // range bars have no fixed length, so they wait for the next bar
             const int SecondsPerBar = GetSecondsPerBar();
-            SCDateTime BarEnd = BarDateTime;
-            BarEnd.AddSeconds(SecondsPerBar);
-            if (SecondsPerBar > 0 && BarEnd < WindowStart)
+            if (SecondsPerBar <= 0)
                 return false;
 
-            // A later bar at the window start is inside the window itself
-            if (sc.Index < sc.ArraySize - 1)
-                return sc.BaseDateTimeIn[sc.Index + 1] > WindowStart;
-
-            // Live last bar: its length is the only guide, so tick and volume bars stay unmarked
-            return SecondsPerBar > 0;
+            SCDateTime BarEnd = BarDateTime;
+            BarEnd.AddSeconds(SecondsPerBar);
+            return BarEnd >= WindowStart;
         };
 
         // Day Close (DayCloseStart to DayCloseEnd)
