@@ -1596,6 +1596,8 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
     const int BOX_INPUT_BASE = 59;
     const int BOX_COUNT = LANE_NEW_YORK + 1;
 
+    SCInputRef Input_OpenAlert = sc.Input[65];
+
     // Inputs 11-21 switch each lane on or off, in lane order
     const int LANE_INPUT_BASE = 11;
 
@@ -1646,6 +1648,7 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
         sc.ScaleRangeType = SCALE_USERDEFINED;
         sc.ScaleRangeBottom = 0.0f;
         sc.ScaleRangeTop = 15.0f;
+        sc.AlertOnlyOncePerBar = true;
 
         for (int PairIndex = 0; PairIndex < PAIR_COUNT; ++PairIndex)
         {
@@ -1736,6 +1739,10 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
             sc.Input[BOX_INPUT_BASE + Hub].Name = BOX_INPUT_NAMES[Hub];
             sc.Input[BOX_INPUT_BASE + Hub].SetYesNo(true);
         }
+
+        Input_OpenAlert.Name = "Session Open Alert";
+        Input_OpenAlert.SetAlertSoundNumber(0);
+        Input_OpenAlert.SetDescription("Alerts as each exchange opens, as the London and New York forex desks start to overlap, and as Globex reopens.");
 
         static const char* const LANE_INPUT_NAMES[LANE_COUNT] =
         {
@@ -1887,6 +1894,40 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
     // A new bar settles the closure mark on the bar before it
     if (sc.Index > 0 && sc.Index == sc.UpdateStartIndex && !sc.IsFullRecalculation)
         DrawBar(sc.Index - 1, ClassifyIndex(sc.Index - 1));
+
+    //--------------------------------------------------------------------------
+    // Alerts on the newest bar as a market opens
+    //--------------------------------------------------------------------------
+    const int AlertSound = static_cast<int>(Input_OpenAlert.GetAlertSoundNumber());
+    if (AlertSound > 0 && sc.Index > 0 && sc.Index == sc.ArraySize - 1 && !sc.IsFullRecalculation)
+    {
+        auto BandAt = [&](int LaneIndex, int Index)
+        {
+            return static_cast<Band>(static_cast<int>(
+                sc.Subgraph[LaneIndex / MAX_SUBGRAPH_EXTRA_ARRAYS].Arrays[LaneIndex % MAX_SUBGRAPH_EXTRA_ARRAYS][Index]));
+        };
+        auto Opened = [&](int LaneIndex)
+        {
+            const Band Before = BandAt(LaneIndex, sc.Index - 1);
+            return Lanes.LaneVisible[LaneIndex] && BandAt(LaneIndex, sc.Index) == BAND_OPEN
+                && Before != BAND_OPEN && Before != BAND_LUNCH;
+        };
+
+        for (int LaneIndex = LANE_SYDNEY; LaneIndex <= LANE_NEW_YORK; ++LaneIndex)
+        {
+            if (Opened(LaneIndex))
+                sc.SetAlert(AlertSound - 1, SCString(LaneFullName(LaneIndex)) + " open");
+        }
+
+        const bool Overlap = BandAt(LANE_FX_LONDON, sc.Index) == BAND_OPEN && BandAt(LANE_FX_NEW_YORK, sc.Index) == BAND_OPEN;
+        const bool OverlapBefore = BandAt(LANE_FX_LONDON, sc.Index - 1) == BAND_OPEN
+            && BandAt(LANE_FX_NEW_YORK, sc.Index - 1) == BAND_OPEN;
+        if (Lanes.LaneVisible[LANE_FX_LONDON] && Lanes.LaneVisible[LANE_FX_NEW_YORK] && Overlap && !OverlapBefore)
+            sc.SetAlert(AlertSound - 1, "London and New York forex overlap");
+
+        if (Opened(LANE_CME))
+            sc.SetAlert(AlertSound - 1, "CME Globex open");
+    }
 
     //--------------------------------------------------------------------------
     // Session boxes on the price graph. Each box is drawn when its session
