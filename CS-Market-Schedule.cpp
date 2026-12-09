@@ -69,7 +69,7 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
     SCInputRef Input_EnableBarCountdown = sc.Input[5];
 
     //--------------------------------------------------------------------------
-    // Input References - New York Session (Primary US Session)
+    // Input References - New York Session
     //--------------------------------------------------------------------------
     SCInputRef Input_EnableNewYorkSession = sc.Input[6];
     SCInputRef Input_NewYorkStart = sc.Input[7];
@@ -77,7 +77,7 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
     SCInputRef Input_NewYorkColor = sc.Input[9];
 
     //--------------------------------------------------------------------------
-    // Input References - London Session (European Session)
+    // Input References - London Session
     //--------------------------------------------------------------------------
     SCInputRef Input_EnableLondonSession = sc.Input[10];
     SCInputRef Input_LondonStart = sc.Input[11];
@@ -85,7 +85,7 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
     SCInputRef Input_LondonColor = sc.Input[13];
 
     //--------------------------------------------------------------------------
-    // Input References - Tokyo Session (Asian Session)
+    // Input References - Tokyo Session
     //--------------------------------------------------------------------------
     SCInputRef Input_EnableTokyoSession = sc.Input[14];
     SCInputRef Input_TokyoStart = sc.Input[15];
@@ -93,7 +93,7 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
     SCInputRef Input_TokyoColor = sc.Input[17];
 
     //--------------------------------------------------------------------------
-    // Input References - Sydney Session (Quiet Session)
+    // Input References - Sydney Session
     //--------------------------------------------------------------------------
     SCInputRef Input_EnableSydneySession = sc.Input[18];
     SCInputRef Input_SydneyStart = sc.Input[19];
@@ -248,7 +248,7 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
         Input_EnableBarCountdown.SetDescription("Show countdown to bar close at the end of the header.");
 
         //----------------------------------------------------------------------
-        // New York Session (Primary US Session)
+        // New York Session
         //----------------------------------------------------------------------
         Input_EnableNewYorkSession.Name = "== New York Session ==";
         Input_EnableNewYorkSession.SetYesNo(true);
@@ -267,7 +267,7 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
         Input_NewYorkColor.SetDescription("Color for New York session band. Default: Wall Street green.");
 
         //----------------------------------------------------------------------
-        // London Session (European Session)
+        // London Session
         //----------------------------------------------------------------------
         Input_EnableLondonSession.Name = "== London Session ==";
         Input_EnableLondonSession.SetYesNo(true);
@@ -286,7 +286,7 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
         Input_LondonColor.SetDescription("Color for London session band. Default: Steel blue.");
 
         //----------------------------------------------------------------------
-        // Tokyo Session (Asian Session)
+        // Tokyo Session
         //----------------------------------------------------------------------
         Input_EnableTokyoSession.Name = "== Tokyo Session ==";
         Input_EnableTokyoSession.SetYesNo(true);
@@ -305,7 +305,7 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
         Input_TokyoColor.SetDescription("Color for Tokyo session band. Default: Cherry blossom pink.");
 
         //----------------------------------------------------------------------
-        // Sydney Session (Quiet Session)
+        // Sydney Session
         //----------------------------------------------------------------------
         Input_EnableSydneySession.Name = "== Sydney Session ==";
         Input_EnableSydneySession.SetYesNo(true);
@@ -332,7 +332,7 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
 
         Input_DayCloseStart.Name = "  Day Close Start";
         Input_DayCloseStart.SetTime(HMS_TIME(16, 15, 0));  // 4:15 PM ET
-        Input_DayCloseStart.SetDescription("Day Close start, when the equity index day session ends. Default: 4:15 PM ET (CME: 3:15 PM CT).");
+        Input_DayCloseStart.SetDescription("Day Close start, at the end of the conventional equity index day session. Default: 4:15 PM ET (CME: 3:15 PM CT).");
 
         Input_DayCloseEnd.Name = "  Day Close End / Post-Close Start";
         Input_DayCloseEnd.SetTime(HMS_TIME(16, 30, 0));  // 4:30 PM ET
@@ -496,13 +496,22 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
     };
 
     //--------------------------------------------------------------------------
+    // Current Time (on last bar only), read once so the header and labels agree
+    // Replay time in bar replay, otherwise the system clock in the chart's time zone
+    //--------------------------------------------------------------------------
+    SCDateTime CurrentDateTime;
+    int CurrentTime = 0;
+    if (sc.Index == sc.ArraySize - 1)
+    {
+        CurrentDateTime = GetNowInChartTimeZone();
+        CurrentTime = CurrentDateTime.GetTimeInSeconds();
+    }
+
+    //--------------------------------------------------------------------------
     // Build Dynamic Header (sc.GraphName) with Session Info (on last bar only)
     //--------------------------------------------------------------------------
     if (sc.Index == sc.ArraySize - 1)
     {
-        // Replay time in bar replay, otherwise the system clock in the chart's time zone
-        SCDateTime CurrentDateTime = GetNowInChartTimeZone();
-        int CurrentTime = CurrentDateTime.GetTimeInSeconds();
 
         // Start building the header string with study name
         SCString HeaderText = "Market Schedule";
@@ -906,17 +915,20 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
             if (BarTime >= PostCloseEnd)
                 WindowStart.AddDays(1);
 
-            if (sc.Index < sc.ArraySize - 1)
-                return sc.BaseDateTimeIn[sc.Index + 1] >= WindowStart;
-
-            // Live last bar: mark it only once it runs up to the window
+            // On time-based bars the bar must also run up to the window, so a gap
+            // that starts well before the break (such as a day-session chart) is skipped
             const int SecondsPerBar = GetSecondsPerBar();
-            if (SecondsPerBar <= 0)
-                return false;
-
             SCDateTime BarEnd = BarDateTime;
             BarEnd.AddSeconds(SecondsPerBar);
-            return BarEnd >= WindowStart;
+            if (SecondsPerBar > 0 && BarEnd < WindowStart)
+                return false;
+
+            // A later bar at the window start is inside the window itself
+            if (sc.Index < sc.ArraySize - 1)
+                return sc.BaseDateTimeIn[sc.Index + 1] > WindowStart;
+
+            // Live last bar: its length is the only guide, so tick and volume bars stay unmarked
+            return SecondsPerBar > 0;
         };
 
         // Day Close (DayCloseStart to DayCloseEnd)
@@ -979,8 +991,6 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
             FirstVisibleBar = 0;
 
         SCDateTime LabelDateTime = sc.BaseDateTimeIn[FirstVisibleBar];
-
-        int CurrentTime = GetNowInChartTimeZone().GetTimeInSeconds();
 
         // Line numbers for the label drawings, unique per study instance on the chart
         const int LabelLineBase = 49000 + sc.StudyGraphInstanceID * 10;
