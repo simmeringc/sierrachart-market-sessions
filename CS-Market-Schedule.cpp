@@ -85,6 +85,544 @@ namespace MarketSchedule
     }
 
     //--------------------------------------------------------------------------
+    // Exchange holidays
+    //
+    // Each function takes a local date and returns 0 on a normal day. Codes
+    // below EARLY_CLOSE are full closures, codes from it up are early closes.
+    // Fixed and rule-based holidays are computed for any year. The lunar
+    // holidays in Hong Kong and India are listed for 2026 and 2027 only.
+    //--------------------------------------------------------------------------
+    const int EARLY_CLOSE = 20;
+
+    struct EasterDates
+    {
+        int GoodFriday;    // month * 100 + day
+        int EasterMonday;
+    };
+
+    // Anonymous Gregorian algorithm
+    inline EasterDates GetEasterDates(int Year)
+    {
+        const int A = Year % 19;
+        const int B = Year / 100;
+        const int C = Year % 100;
+        const int D = B / 4;
+        const int E = B % 4;
+        const int F = (B + 8) / 25;
+        const int G = (B - F + 1) / 3;
+        const int H = (19 * A + B - D - G + 15) % 30;
+        const int I = C / 4;
+        const int K = C % 4;
+        const int L = (32 + 2 * E + 2 * I - H - K) % 7;
+        const int M = (A + 11 * H + 22 * L) / 451;
+        const int Month = (H + L - 7 * M + 114) / 31;
+        const int Day = (H + L - 7 * M + 114) % 31 + 1;
+
+        const long long Sunday = DaysFromCivil(Year, Month, Day);
+        const LocalTime Friday = ToLocalTime((Sunday - 2) * DAY_SECONDS);
+        const LocalTime Monday = ToLocalTime((Sunday + 1) * DAY_SECONDS);
+        return { Friday.Month * 100 + Friday.Day, Monday.Month * 100 + Monday.Day };
+    }
+
+    // New York Stock Exchange and CME
+    enum UsHoliday
+    {
+        US_NEW_YEAR = 1, US_MLK_DAY, US_PRESIDENTS_DAY, US_GOOD_FRIDAY, US_MEMORIAL_DAY, US_JUNETEENTH,
+        US_INDEPENDENCE_DAY, US_LABOR_DAY, US_THANKSGIVING, US_CHRISTMAS,
+        US_JULY_3 = EARLY_CLOSE, US_BLACK_FRIDAY, US_CHRISTMAS_EVE
+    };
+
+    inline int UsHolidayCode(const LocalTime& T)
+    {
+        const int M = T.Month, D = T.Day, W = T.Weekday;
+        if (W == 0 || W == 6)
+            return 0;
+
+        switch (M)
+        {
+        case 1:
+            if (D == 1 || (D == 2 && W == 1))
+                return US_NEW_YEAR;
+            return (W == 1 && D >= 15 && D <= 21) ? US_MLK_DAY : 0;
+        case 2:
+            return (W == 1 && D >= 15 && D <= 21) ? US_PRESIDENTS_DAY : 0;
+        case 3:
+        case 4:
+            return M * 100 + D == GetEasterDates(T.Year).GoodFriday ? US_GOOD_FRIDAY : 0;
+        case 5:
+            return (W == 1 && D >= 25) ? US_MEMORIAL_DAY : 0;
+        case 6:
+            return (T.Year >= 2022 && (D == 19 || (D == 18 && W == 5) || (D == 20 && W == 1))) ? US_JUNETEENTH : 0;
+        case 7:
+            if (D == 4 || (D == 3 && W == 5) || (D == 5 && W == 1))
+                return US_INDEPENDENCE_DAY;
+            return (D == 3 && W <= 4) ? US_JULY_3 : 0;
+        case 9:
+            return (W == 1 && D <= 7) ? US_LABOR_DAY : 0;
+        case 11:
+            if (W == 4 && D >= 22 && D <= 28)
+                return US_THANKSGIVING;
+            return (W == 5 && D >= 23 && D <= 29) ? US_BLACK_FRIDAY : 0;
+        case 12:
+            if (D == 25 || (D == 24 && W == 5) || (D == 26 && W == 1))
+                return US_CHRISTMAS;
+            return (D == 24 && W <= 4) ? US_CHRISTMAS_EVE : 0;
+        }
+        return 0;
+    }
+
+    // CME closes for the whole day only on these. On other US holidays Globex
+    // trades until 13:00 New York time.
+    inline bool IsFullCmeHoliday(int Code)
+    {
+        return Code == US_NEW_YEAR || Code == US_GOOD_FRIDAY || Code == US_CHRISTMAS;
+    }
+
+    // London Stock Exchange, England and Wales bank holidays
+    enum UkHoliday
+    {
+        UK_NEW_YEAR = 1, UK_GOOD_FRIDAY, UK_EASTER_MONDAY, UK_EARLY_MAY, UK_SPRING, UK_SUMMER, UK_CHRISTMAS,
+        UK_BOXING_DAY, UK_CHRISTMAS_EVE = EARLY_CLOSE, UK_NEW_YEARS_EVE
+    };
+
+    inline int UkHolidayCode(const LocalTime& T)
+    {
+        const int M = T.Month, D = T.Day, W = T.Weekday;
+        if (W == 0 || W == 6)
+            return 0;
+
+        switch (M)
+        {
+        case 1:
+            return (D == 1 || (W == 1 && (D == 2 || D == 3))) ? UK_NEW_YEAR : 0;
+        case 3:
+        case 4:
+        {
+            const EasterDates Easter = GetEasterDates(T.Year);
+            if (M * 100 + D == Easter.GoodFriday)
+                return UK_GOOD_FRIDAY;
+            return M * 100 + D == Easter.EasterMonday ? UK_EASTER_MONDAY : 0;
+        }
+        case 5:
+            if (W == 1 && D <= 7)
+                return UK_EARLY_MAY;
+            return (W == 1 && D >= 25) ? UK_SPRING : 0;
+        case 8:
+            return (W == 1 && D >= 25) ? UK_SUMMER : 0;
+        case 12:
+            if (D == 25 || (D == 27 && (W == 1 || W == 2)))
+                return UK_CHRISTMAS;
+            if (D == 26 || (D == 28 && (W == 1 || W == 2)))
+                return UK_BOXING_DAY;
+            if (D == 24)
+                return UK_CHRISTMAS_EVE;
+            return D == 31 ? UK_NEW_YEARS_EVE : 0;
+        }
+        return 0;
+    }
+
+    // Australian Securities Exchange
+    enum AuHoliday
+    {
+        AU_NEW_YEAR = 1, AU_AUSTRALIA_DAY, AU_GOOD_FRIDAY, AU_EASTER_MONDAY, AU_ANZAC_DAY, AU_KINGS_BIRTHDAY,
+        AU_CHRISTMAS, AU_BOXING_DAY, AU_CHRISTMAS_EVE = EARLY_CLOSE, AU_NEW_YEARS_EVE
+    };
+
+    inline int AuHolidayCode(const LocalTime& T)
+    {
+        const int M = T.Month, D = T.Day, W = T.Weekday;
+        if (W == 0 || W == 6)
+            return 0;
+
+        switch (M)
+        {
+        case 1:
+            if (D == 1 || (W == 1 && (D == 2 || D == 3)))
+                return AU_NEW_YEAR;
+            return (D == 26 || (W == 1 && (D == 27 || D == 28))) ? AU_AUSTRALIA_DAY : 0;
+        case 3:
+        case 4:
+        {
+            const EasterDates Easter = GetEasterDates(T.Year);
+            if (M * 100 + D == Easter.GoodFriday)
+                return AU_GOOD_FRIDAY;
+            if (M * 100 + D == Easter.EasterMonday)
+                return AU_EASTER_MONDAY;
+            return (M == 4 && D == 25) ? AU_ANZAC_DAY : 0;
+        }
+        case 6:
+            return (W == 1 && D >= 8 && D <= 14) ? AU_KINGS_BIRTHDAY : 0;
+        case 12:
+            if (D == 25 || (D == 27 && (W == 1 || W == 2)))
+                return AU_CHRISTMAS;
+            if (D == 26 || (D == 28 && (W == 1 || W == 2)))
+                return AU_BOXING_DAY;
+            if (D == 24)
+                return AU_CHRISTMAS_EVE;
+            return D == 31 ? AU_NEW_YEARS_EVE : 0;
+        }
+        return 0;
+    }
+
+    // Tokyo Stock Exchange
+    enum JpHoliday
+    {
+        JP_NEW_YEAR = 1, JP_COMING_OF_AGE, JP_FOUNDATION_DAY, JP_EMPERORS_BIRTHDAY, JP_VERNAL_EQUINOX, JP_SHOWA_DAY,
+        JP_GOLDEN_WEEK, JP_MARINE_DAY, JP_MOUNTAIN_DAY, JP_RESPECT_FOR_AGED, JP_AUTUMNAL_EQUINOX, JP_SPORTS_DAY,
+        JP_CULTURE_DAY, JP_LABOR_THANKSGIVING, JP_CITIZENS_HOLIDAY
+    };
+
+    inline int JpHolidayCode(const LocalTime& T)
+    {
+        const int Y = T.Year, M = T.Month, D = T.Day, W = T.Weekday;
+        if (W == 0 || W == 6)
+            return 0;
+
+        switch (M)
+        {
+        case 1:
+            if (D <= 3)
+                return JP_NEW_YEAR;
+            return (W == 1 && D >= 8 && D <= 14) ? JP_COMING_OF_AGE : 0;
+        case 2:
+            if (D == 11 || (D == 12 && W == 1))
+                return JP_FOUNDATION_DAY;
+            return (Y >= 2020 && (D == 23 || (D == 24 && W == 1))) ? JP_EMPERORS_BIRTHDAY : 0;
+        case 3:
+        {
+            const int Equinox = static_cast<int>(floor(20.8431 + 0.242194 * (Y - 1980))) - (Y - 1980) / 4;
+            return (D == Equinox || (D == Equinox + 1 && W == 1)) ? JP_VERNAL_EQUINOX : 0;
+        }
+        case 4:
+            return (D == 29 || (D == 30 && W == 1)) ? JP_SHOWA_DAY : 0;
+        case 5:
+            return (D >= 3 && D <= 5) || (D == 6 && W <= 3) ? JP_GOLDEN_WEEK : 0;
+        case 7:
+            return (W == 1 && D >= 15 && D <= 21) ? JP_MARINE_DAY : 0;
+        case 8:
+            return (D == 11 || (D == 12 && W == 1)) ? JP_MOUNTAIN_DAY : 0;
+        case 9:
+        {
+            if (W == 1 && D >= 15 && D <= 21)
+                return JP_RESPECT_FOR_AGED;
+            const int Equinox = static_cast<int>(floor(23.2488 + 0.242194 * (Y - 1980))) - (Y - 1980) / 4;
+            if (D == Equinox || (D == Equinox + 1 && W == 1))
+                return JP_AUTUMNAL_EQUINOX;
+            // A Tuesday between Respect for the Aged Day and the equinox
+            return (W == 2 && D == Equinox - 1 && D - 1 >= 15 && D - 1 <= 21) ? JP_CITIZENS_HOLIDAY : 0;
+        }
+        case 10:
+            return (W == 1 && D >= 8 && D <= 14) ? JP_SPORTS_DAY : 0;
+        case 11:
+            if (D == 3 || (D == 4 && W == 1))
+                return JP_CULTURE_DAY;
+            return (D == 23 || (D == 24 && W == 1)) ? JP_LABOR_THANKSGIVING : 0;
+        case 12:
+            return D == 31 ? JP_NEW_YEAR : 0;
+        }
+        return 0;
+    }
+
+    // Hong Kong Exchanges. Half days close at 12:00 with no afternoon session.
+    enum HkHoliday
+    {
+        HK_NEW_YEAR = 1, HK_GOOD_FRIDAY, HK_EASTER_MONDAY, HK_LABOUR_DAY, HK_HKSAR_DAY, HK_NATIONAL_DAY,
+        HK_CHRISTMAS, HK_BOXING_DAY, HK_LUNAR_NEW_YEAR, HK_CHING_MING, HK_BUDDHAS_BIRTHDAY, HK_TUEN_NG,
+        HK_MID_AUTUMN, HK_CHUNG_YEUNG,
+        HK_LUNAR_NEW_YEARS_EVE = EARLY_CLOSE, HK_CHRISTMAS_EVE, HK_NEW_YEARS_EVE
+    };
+
+    inline int HkHolidayCode(const LocalTime& T)
+    {
+        const int M = T.Month, D = T.Day, W = T.Weekday, MD = M * 100 + D;
+        if (W == 0 || W == 6)
+            return 0;
+
+        if (T.Year == 2026)
+        {
+            switch (MD)
+            {
+            case 101: return HK_NEW_YEAR;
+            case 216: return HK_LUNAR_NEW_YEARS_EVE;
+            case 217: case 218: case 219: return HK_LUNAR_NEW_YEAR;
+            case 403: return HK_GOOD_FRIDAY;
+            case 406: return HK_CHING_MING;
+            case 407: return HK_EASTER_MONDAY;
+            case 501: return HK_LABOUR_DAY;
+            case 525: return HK_BUDDHAS_BIRTHDAY;
+            case 619: return HK_TUEN_NG;
+            case 701: return HK_HKSAR_DAY;
+            case 1001: return HK_NATIONAL_DAY;
+            case 1019: return HK_CHUNG_YEUNG;
+            case 1224: return HK_CHRISTMAS_EVE;
+            case 1225: return HK_CHRISTMAS;
+            case 1231: return HK_NEW_YEARS_EVE;
+            }
+            return 0;
+        }
+
+        if (T.Year == 2027)
+        {
+            switch (MD)
+            {
+            case 101: return HK_NEW_YEAR;
+            case 205: return HK_LUNAR_NEW_YEARS_EVE;
+            case 208: case 209: return HK_LUNAR_NEW_YEAR;
+            case 326: return HK_GOOD_FRIDAY;
+            case 329: return HK_EASTER_MONDAY;
+            case 405: return HK_CHING_MING;
+            case 513: return HK_BUDDHAS_BIRTHDAY;
+            case 609: return HK_TUEN_NG;
+            case 701: return HK_HKSAR_DAY;
+            case 916: return HK_MID_AUTUMN;
+            case 1001: return HK_NATIONAL_DAY;
+            case 1008: return HK_CHUNG_YEUNG;
+            case 1224: return HK_CHRISTMAS_EVE;
+            case 1227: return HK_CHRISTMAS;
+            case 1231: return HK_NEW_YEARS_EVE;
+            }
+            return 0;
+        }
+
+        // Fixed holidays for other years
+        if (M == 1 && (D == 1 || (D == 2 && W == 1)))
+            return HK_NEW_YEAR;
+        if (M == 3 || M == 4)
+        {
+            const EasterDates Easter = GetEasterDates(T.Year);
+            if (MD == Easter.GoodFriday)
+                return HK_GOOD_FRIDAY;
+            return MD == Easter.EasterMonday ? HK_EASTER_MONDAY : 0;
+        }
+        if (M == 5 && (D == 1 || (D == 2 && W == 1)))
+            return HK_LABOUR_DAY;
+        if (M == 7 && (D == 1 || (D == 2 && W == 1)))
+            return HK_HKSAR_DAY;
+        if (M == 10 && (D == 1 || (D == 2 && W == 1)))
+            return HK_NATIONAL_DAY;
+        if (M == 12)
+        {
+            if (D == 25 || (D == 27 && (W == 1 || W == 2)))
+                return HK_CHRISTMAS;
+            if (D == 26 || (D == 28 && W == 1))
+                return HK_BOXING_DAY;
+            if (D == 24)
+                return HK_CHRISTMAS_EVE;
+            if (D == 31)
+                return HK_NEW_YEARS_EVE;
+        }
+        return 0;
+    }
+
+    // National Stock Exchange of India
+    enum InHoliday
+    {
+        IN_REPUBLIC_DAY = 1, IN_GOOD_FRIDAY, IN_MAHARASHTRA_DAY, IN_INDEPENDENCE_DAY, IN_GANDHI_JAYANTI,
+        IN_CHRISTMAS, IN_HOLI, IN_RAM_NAVAMI, IN_MAHAVIR_JAYANTI, IN_AMBEDKAR_JAYANTI, IN_BAKRI_ID,
+        IN_MUHARRAM, IN_GANESH_CHATURTHI, IN_DUSSEHRA, IN_DIWALI, IN_GURU_NANAK_JAYANTI, IN_ID_UL_FITR
+    };
+
+    inline int InHolidayCode(const LocalTime& T)
+    {
+        const int M = T.Month, D = T.Day, W = T.Weekday, MD = M * 100 + D;
+        if (W == 0 || W == 6)
+            return 0;
+
+        if (T.Year == 2026)
+        {
+            switch (MD)
+            {
+            case 126: return IN_REPUBLIC_DAY;
+            case 303: return IN_HOLI;
+            case 326: return IN_RAM_NAVAMI;
+            case 331: return IN_MAHAVIR_JAYANTI;
+            case 403: return IN_GOOD_FRIDAY;
+            case 414: return IN_AMBEDKAR_JAYANTI;
+            case 501: return IN_MAHARASHTRA_DAY;
+            case 528: return IN_BAKRI_ID;
+            case 626: return IN_MUHARRAM;
+            case 914: return IN_GANESH_CHATURTHI;
+            case 1002: return IN_GANDHI_JAYANTI;
+            case 1020: return IN_DUSSEHRA;
+            case 1110: return IN_DIWALI;
+            case 1124: return IN_GURU_NANAK_JAYANTI;
+            case 1225: return IN_CHRISTMAS;
+            }
+            return 0;
+        }
+
+        if (T.Year == 2027)
+        {
+            switch (MD)
+            {
+            case 126: return IN_REPUBLIC_DAY;
+            case 310: return IN_ID_UL_FITR;
+            case 323: return IN_HOLI;
+            case 326: return IN_GOOD_FRIDAY;
+            case 414: return IN_AMBEDKAR_JAYANTI;
+            case 415: return IN_RAM_NAVAMI;
+            case 419: return IN_MAHAVIR_JAYANTI;
+            case 517: return IN_BAKRI_ID;
+            case 615: return IN_MUHARRAM;
+            case 1029: case 1101: return IN_DIWALI;
+            }
+            return 0;
+        }
+
+        // Fixed holidays for other years
+        if (MD == 126)
+            return IN_REPUBLIC_DAY;
+        if (M == 3 || M == 4)
+        {
+            if (MD == GetEasterDates(T.Year).GoodFriday)
+                return IN_GOOD_FRIDAY;
+            return MD == 414 ? IN_AMBEDKAR_JAYANTI : 0;
+        }
+        if (MD == 501)
+            return IN_MAHARASHTRA_DAY;
+        if (MD == 815)
+            return IN_INDEPENDENCE_DAY;
+        if (MD == 1002)
+            return IN_GANDHI_JAYANTI;
+        return MD == 1225 ? IN_CHRISTMAS : 0;
+    }
+
+    inline const char* UsHolidayName(int Code)
+    {
+        switch (Code)
+        {
+        case US_NEW_YEAR: return "New Year's Day";
+        case US_MLK_DAY: return "MLK Day";
+        case US_PRESIDENTS_DAY: return "Presidents' Day";
+        case US_GOOD_FRIDAY: return "Good Friday";
+        case US_MEMORIAL_DAY: return "Memorial Day";
+        case US_JUNETEENTH: return "Juneteenth";
+        case US_INDEPENDENCE_DAY: return "Independence Day";
+        case US_LABOR_DAY: return "Labor Day";
+        case US_THANKSGIVING: return "Thanksgiving";
+        case US_CHRISTMAS: return "Christmas";
+        case US_JULY_3: return "July 3, early close";
+        case US_BLACK_FRIDAY: return "Black Friday, early close";
+        case US_CHRISTMAS_EVE: return "Christmas Eve, early close";
+        }
+        return "Holiday";
+    }
+
+    inline const char* UkHolidayName(int Code)
+    {
+        switch (Code)
+        {
+        case UK_NEW_YEAR: return "New Year's Day";
+        case UK_GOOD_FRIDAY: return "Good Friday";
+        case UK_EASTER_MONDAY: return "Easter Monday";
+        case UK_EARLY_MAY: return "Early May Bank Holiday";
+        case UK_SPRING: return "Spring Bank Holiday";
+        case UK_SUMMER: return "Summer Bank Holiday";
+        case UK_CHRISTMAS: return "Christmas";
+        case UK_BOXING_DAY: return "Boxing Day";
+        case UK_CHRISTMAS_EVE: return "Christmas Eve, early close";
+        case UK_NEW_YEARS_EVE: return "New Year's Eve, early close";
+        }
+        return "Bank Holiday";
+    }
+
+    inline const char* AuHolidayName(int Code)
+    {
+        switch (Code)
+        {
+        case AU_NEW_YEAR: return "New Year's Day";
+        case AU_AUSTRALIA_DAY: return "Australia Day";
+        case AU_GOOD_FRIDAY: return "Good Friday";
+        case AU_EASTER_MONDAY: return "Easter Monday";
+        case AU_ANZAC_DAY: return "Anzac Day";
+        case AU_KINGS_BIRTHDAY: return "King's Birthday";
+        case AU_CHRISTMAS: return "Christmas";
+        case AU_BOXING_DAY: return "Boxing Day";
+        case AU_CHRISTMAS_EVE: return "Christmas Eve, early close";
+        case AU_NEW_YEARS_EVE: return "New Year's Eve, early close";
+        }
+        return "Holiday";
+    }
+
+    inline const char* JpHolidayName(int Code)
+    {
+        switch (Code)
+        {
+        case JP_NEW_YEAR: return "New Year";
+        case JP_COMING_OF_AGE: return "Coming of Age Day";
+        case JP_FOUNDATION_DAY: return "Foundation Day";
+        case JP_EMPERORS_BIRTHDAY: return "Emperor's Birthday";
+        case JP_VERNAL_EQUINOX: return "Vernal Equinox";
+        case JP_SHOWA_DAY: return "Showa Day";
+        case JP_GOLDEN_WEEK: return "Golden Week";
+        case JP_MARINE_DAY: return "Marine Day";
+        case JP_MOUNTAIN_DAY: return "Mountain Day";
+        case JP_RESPECT_FOR_AGED: return "Respect for the Aged Day";
+        case JP_AUTUMNAL_EQUINOX: return "Autumnal Equinox";
+        case JP_SPORTS_DAY: return "Sports Day";
+        case JP_CULTURE_DAY: return "Culture Day";
+        case JP_LABOR_THANKSGIVING: return "Labor Thanksgiving";
+        case JP_CITIZENS_HOLIDAY: return "Citizens' Holiday";
+        }
+        return "Holiday";
+    }
+
+    inline const char* HkHolidayName(int Code)
+    {
+        switch (Code)
+        {
+        case HK_NEW_YEAR: return "New Year's Day";
+        case HK_GOOD_FRIDAY: return "Good Friday";
+        case HK_EASTER_MONDAY: return "Easter Monday";
+        case HK_LABOUR_DAY: return "Labour Day";
+        case HK_HKSAR_DAY: return "HKSAR Day";
+        case HK_NATIONAL_DAY: return "National Day";
+        case HK_CHRISTMAS: return "Christmas";
+        case HK_BOXING_DAY: return "Boxing Day";
+        case HK_LUNAR_NEW_YEAR: return "Lunar New Year";
+        case HK_CHING_MING: return "Ching Ming";
+        case HK_BUDDHAS_BIRTHDAY: return "Buddha's Birthday";
+        case HK_TUEN_NG: return "Tuen Ng";
+        case HK_MID_AUTUMN: return "Mid-Autumn";
+        case HK_CHUNG_YEUNG: return "Chung Yeung";
+        case HK_LUNAR_NEW_YEARS_EVE: return "Lunar New Year's Eve, half day";
+        case HK_CHRISTMAS_EVE: return "Christmas Eve, half day";
+        case HK_NEW_YEARS_EVE: return "New Year's Eve, half day";
+        }
+        return "Holiday";
+    }
+
+    inline const char* InHolidayName(int Code)
+    {
+        switch (Code)
+        {
+        case IN_REPUBLIC_DAY: return "Republic Day";
+        case IN_GOOD_FRIDAY: return "Good Friday";
+        case IN_MAHARASHTRA_DAY: return "Maharashtra Day";
+        case IN_INDEPENDENCE_DAY: return "Independence Day";
+        case IN_GANDHI_JAYANTI: return "Gandhi Jayanti";
+        case IN_CHRISTMAS: return "Christmas";
+        case IN_HOLI: return "Holi";
+        case IN_RAM_NAVAMI: return "Ram Navami";
+        case IN_MAHAVIR_JAYANTI: return "Mahavir Jayanti";
+        case IN_AMBEDKAR_JAYANTI: return "Ambedkar Jayanti";
+        case IN_BAKRI_ID: return "Bakri Id";
+        case IN_MUHARRAM: return "Muharram";
+        case IN_GANESH_CHATURTHI: return "Ganesh Chaturthi";
+        case IN_DUSSEHRA: return "Dussehra";
+        case IN_DIWALI: return "Diwali";
+        case IN_GURU_NANAK_JAYANTI: return "Guru Nanak Jayanti";
+        case IN_ID_UL_FITR: return "Id-ul-Fitr";
+        }
+        return "Holiday";
+    }
+
+    inline LocalTime NextDay(const LocalTime& T)
+    {
+        return ToLocalTime((DaysFromCivil(T.Year, T.Month, T.Day) + 1) * DAY_SECONDS + Hm(12, 0));
+    }
+
+    //--------------------------------------------------------------------------
     // Markets, lanes and bands
     //--------------------------------------------------------------------------
     // Local wall clocks of the six exchange cities at one instant
@@ -208,6 +746,7 @@ namespace MarketSchedule
         bool ShowExtendedHours = true;
         bool ShowLunchBreaks = true;
         bool ShowWeekends = true;
+        bool ShowHolidays = true;
     };
 
     // What each lane shows at one instant. A row closure (weekend, or a forex
@@ -239,20 +778,45 @@ namespace MarketSchedule
         const int Seconds = NewYork.Seconds;
 
         //----------------------------------------------------------------------
+        // Holidays and early closes in each city's own calendar
+        //----------------------------------------------------------------------
+        const bool Holidays = Config.ShowHolidays;
+        const int UsCode = Holidays ? UsHolidayCode(NewYork) : 0;
+        const int UkCode = Holidays ? UkHolidayCode(Now.London) : 0;
+        const int AuCode = Holidays ? AuHolidayCode(Now.Sydney) : 0;
+        const int HkCode = Holidays ? HkHolidayCode(Now.HongKong) : 0;
+        const bool TokyoHoliday = Holidays && JpHolidayCode(Now.Tokyo) > 0;
+        const bool IndiaHoliday = Holidays && InHolidayCode(Now.India) > 0;
+        const bool UsClosed = UsCode > 0 && UsCode < EARLY_CLOSE;
+        const bool UsEarly = UsCode >= EARLY_CLOSE;
+        const bool HongKongEarly = HkCode >= EARLY_CLOSE;
+
+        //----------------------------------------------------------------------
         // Stocks
         //----------------------------------------------------------------------
-        const bool SydneyHours = InHours(Now.Sydney, Config.Sydney);
+        const bool SydneyHours = InHours(Now.Sydney, Config.Sydney)
+            && (AuCode < EARLY_CLOSE || Now.Sydney.Seconds < Hm(14, 10));
         const bool TokyoHours = InHours(Now.Tokyo, Config.Tokyo);
-        const bool HongKongHours = InHours(Now.HongKong, Config.HongKong);
+        const bool HongKongHours = InHours(Now.HongKong, Config.HongKong)
+            && (!HongKongEarly || Now.HongKong.Seconds < Hm(12, 0));
         const bool IndiaHours = InHours(Now.India, Config.India);
-        const bool LondonHours = InHours(Now.London, Config.London);
+        const bool LondonHours = InHours(Now.London, Config.London)
+            && (UkCode < EARLY_CLOSE || Now.London.Seconds < Hm(12, 30));
         const bool NewYorkHours = InHours(NewYork, Config.NewYork);
-        const bool PreHours = Config.ShowExtendedHours && InHours(NewYork, Config.PreMarket);
-        const bool PostHours = Config.ShowExtendedHours && InHours(NewYork, Config.PostMarket);
+        const bool NewYorkOpen = !UsClosed && NewYorkHours && (!UsEarly || Seconds < Hm(13, 0));
+        const bool PreHours = !UsClosed && Config.ShowExtendedHours && InHours(NewYork, Config.PreMarket);
+        const bool PostHours = !UsClosed && Config.ShowExtendedHours && (UsEarly
+            ? IsWeekday(NewYork) && Seconds >= Hm(13, 0) && Seconds < Hm(17, 0)
+            : InHours(NewYork, Config.PostMarket));
 
         // The stock week ends after the last New York session on Friday and
         // starts again when the first enabled Asian exchange opens.
-        const int FridayClose = Config.ShowExtendedHours ? Config.PostMarket.End : Config.NewYork.End;
+        int FridayClose = Config.ShowExtendedHours ? Config.PostMarket.End : Config.NewYork.End;
+        if (UsClosed)
+            FridayClose = Config.NewYork.End;
+        else if (UsEarly)
+            FridayClose = Config.ShowExtendedHours ? Hm(17, 0) : Hm(13, 0);
+
         const bool AsiaOpen = (Enabled[LANE_SYDNEY] && SydneyHours) || (Enabled[LANE_TOKYO] && TokyoHours)
             || (Enabled[LANE_HONG_KONG] && HongKongHours) || (Enabled[LANE_INDIA] && IndiaHours);
         const bool StocksWeekend = (Weekday == 5 && Seconds >= FridayClose) || Weekday == 6
@@ -265,24 +829,36 @@ namespace MarketSchedule
         else
         {
             if (SydneyHours)
-                Result.Lanes[LANE_SYDNEY] = BAND_OPEN;
+                Result.Lanes[LANE_SYDNEY] = (AuCode > 0 && AuCode < EARLY_CLOSE) ? BAND_HOLIDAY : BAND_OPEN;
 
             if (TokyoHours)
-                Result.Lanes[LANE_TOKYO] = Config.ShowLunchBreaks && InHours(Now.Tokyo, Config.TokyoLunch)
-                    ? BAND_LUNCH : BAND_OPEN;
+            {
+                if (TokyoHoliday)
+                    Result.Lanes[LANE_TOKYO] = BAND_HOLIDAY;
+                else
+                    Result.Lanes[LANE_TOKYO] = Config.ShowLunchBreaks && InHours(Now.Tokyo, Config.TokyoLunch)
+                        ? BAND_LUNCH : BAND_OPEN;
+            }
 
             if (HongKongHours)
-                Result.Lanes[LANE_HONG_KONG] = Config.ShowLunchBreaks && InHours(Now.HongKong, Config.HongKongLunch)
-                    ? BAND_LUNCH : BAND_OPEN;
+            {
+                if (HkCode > 0 && !HongKongEarly)
+                    Result.Lanes[LANE_HONG_KONG] = BAND_HOLIDAY;
+                else
+                    Result.Lanes[LANE_HONG_KONG] = Config.ShowLunchBreaks && !HongKongEarly
+                        && InHours(Now.HongKong, Config.HongKongLunch) ? BAND_LUNCH : BAND_OPEN;
+            }
 
             if (IndiaHours)
-                Result.Lanes[LANE_INDIA] = BAND_OPEN;
+                Result.Lanes[LANE_INDIA] = IndiaHoliday ? BAND_HOLIDAY : BAND_OPEN;
 
             if (LondonHours)
-                Result.Lanes[LANE_LONDON] = BAND_OPEN;
+                Result.Lanes[LANE_LONDON] = (UkCode > 0 && UkCode < EARLY_CLOSE) ? BAND_HOLIDAY : BAND_OPEN;
 
-            if (NewYorkHours)
+            if (NewYorkOpen)
                 Result.Lanes[LANE_NEW_YORK] = BAND_OPEN;
+            else if (UsClosed && NewYorkHours)
+                Result.Lanes[LANE_NEW_YORK] = BAND_HOLIDAY;
             else if (PreHours)
                 Result.Lanes[LANE_NEW_YORK] = BAND_PRE_MARKET;
             else if (PostHours)
@@ -290,14 +866,21 @@ namespace MarketSchedule
         }
 
         //----------------------------------------------------------------------
-        // Forex: the interbank week runs from Sunday to Friday 17:00 New York
+        // Forex: the interbank week runs from Sunday to Friday 17:00 New York,
+        // and closes on New Year's Day and Christmas
         //----------------------------------------------------------------------
         const bool ForexWeekend = (Weekday == 5 && Seconds >= Hm(17, 0)) || Weekday == 6
             || (Weekday == 0 && Seconds < Hm(17, 0));
+        const bool ForexHoliday = Holidays && IsWeekday(NewYork)
+            && ((NewYork.Month == 1 && NewYork.Day == 1) || (NewYork.Month == 12 && NewYork.Day == 25));
 
         if (ForexWeekend)
         {
             Result.Rows[ROW_FOREX] = Config.ShowWeekends ? BAND_WEEKEND : BAND_NONE;
+        }
+        else if (ForexHoliday)
+        {
+            Result.Rows[ROW_FOREX] = BAND_HOLIDAY;
         }
         else
         {
@@ -317,8 +900,26 @@ namespace MarketSchedule
         const bool CmeWeekend = (Weekday == 5 && Seconds >= Config.CmeBreak.Start) || Weekday == 6
             || (Weekday == 0 && Seconds < Config.CmeBreak.End);
 
+        bool CmeHoliday = false;
+        if (Holidays && !CmeWeekend)
+        {
+            const int Reopen = Config.CmeBreak.End;
+            if (IsFullCmeHoliday(UsCode))
+                CmeHoliday = Seconds < Reopen;
+            else if (UsClosed)
+                CmeHoliday = Seconds >= Hm(13, 0) && Seconds < Reopen;
+            else if (UsEarly)
+                CmeHoliday = Seconds >= Hm(13, 15) && Seconds < Reopen;
+
+            // No evening reopen before a full closure
+            if (!CmeHoliday && Seconds >= Config.CmeBreak.Start)
+                CmeHoliday = IsFullCmeHoliday(UsHolidayCode(NextDay(NewYork)));
+        }
+
         if (CmeWeekend)
             Result.Lanes[LANE_CME] = Config.ShowWeekends ? BAND_WEEKEND : BAND_NONE;
+        else if (CmeHoliday)
+            Result.Lanes[LANE_CME] = BAND_HOLIDAY;
         else if (IsCmeBreak(NewYork, Config))
             Result.Lanes[LANE_CME] = BAND_BREAK;
         else
@@ -331,6 +932,35 @@ namespace MarketSchedule
         }
 
         return Result;
+    }
+
+    // The holiday a lane is closed for, read in the lane's own city
+    inline const char* HolidayName(int LaneIndex, const Clocks& Now)
+    {
+        switch (LaneIndex)
+        {
+        case LANE_SYDNEY:
+            return AuHolidayName(AuHolidayCode(Now.Sydney));
+        case LANE_TOKYO:
+            return JpHolidayName(JpHolidayCode(Now.Tokyo));
+        case LANE_HONG_KONG:
+            return HkHolidayName(HkHolidayCode(Now.HongKong));
+        case LANE_INDIA:
+            return InHolidayName(InHolidayCode(Now.India));
+        case LANE_LONDON:
+            return UkHolidayName(UkHolidayCode(Now.London));
+        case LANE_CME:
+        {
+            // In the evening the closure belongs to the next day
+            const int Today = UsHolidayCode(Now.NewYork);
+            const int Tomorrow = UsHolidayCode(NextDay(Now.NewYork));
+            if (Now.NewYork.Seconds >= Hm(17, 0) && IsFullCmeHoliday(Tomorrow))
+                return UsHolidayName(Tomorrow);
+            return UsHolidayName(Today);
+        }
+        default:
+            return UsHolidayName(UsHolidayCode(Now.NewYork));
+        }
     }
 
     //--------------------------------------------------------------------------
@@ -621,22 +1251,30 @@ namespace
     enum Pair
     {
         PAIR_SYDNEY,
+        PAIR_SYDNEY_HOLIDAY,
         PAIR_TOKYO,
         PAIR_TOKYO_LUNCH,
+        PAIR_TOKYO_HOLIDAY,
         PAIR_HONG_KONG,
         PAIR_HONG_KONG_LUNCH,
+        PAIR_HONG_KONG_HOLIDAY,
         PAIR_INDIA,
+        PAIR_INDIA_HOLIDAY,
         PAIR_LONDON,
+        PAIR_LONDON_HOLIDAY,
         PAIR_NEW_YORK_EXTENDED,
         PAIR_NEW_YORK,
+        PAIR_NEW_YORK_HOLIDAY,
         PAIR_STOCKS_WEEKEND,
         PAIR_FX_SYDNEY,
         PAIR_FX_TOKYO,
         PAIR_FX_LONDON,
         PAIR_FX_NEW_YORK,
         PAIR_FX_WEEKEND,
+        PAIR_FX_HOLIDAY,
         PAIR_CME_OPEN,
         PAIR_CME_BREAK,
+        PAIR_CME_HOLIDAY,
         PAIR_CME_WEEKEND,
         PAIR_COUNT
     };
@@ -657,26 +1295,35 @@ namespace
     const COLORREF COLOR_CME = RGB(132, 62, 18);
     const COLORREF COLOR_PAUSE = RGB(68, 80, 98);
     const COLORREF COLOR_WEEKEND = RGB(34, 42, 60);
+    const COLORREF COLOR_HOLIDAY = RGB(92, 46, 128);
 
     const PairStyle PAIR_STYLES[PAIR_COUNT] =
     {
         { "Sydney", COLOR_SYDNEY },
+        { "Sydney Holiday", COLOR_HOLIDAY },
         { "Tokyo", COLOR_TOKYO },
         { "Tokyo Lunch", COLOR_PAUSE },
+        { "Tokyo Holiday", COLOR_HOLIDAY },
         { "Hong Kong", COLOR_HONG_KONG },
         { "Hong Kong Lunch", COLOR_PAUSE },
+        { "Hong Kong Holiday", COLOR_HOLIDAY },
         { "India", COLOR_INDIA },
+        { "India Holiday", COLOR_HOLIDAY },
         { "London", COLOR_LONDON },
+        { "London Holiday", COLOR_HOLIDAY },
         { "New York Pre and Post", COLOR_EXTENDED },
         { "New York", COLOR_NEW_YORK },
+        { "New York Holiday", COLOR_HOLIDAY },
         { "Stocks Weekend", COLOR_WEEKEND },
         { "FX Sydney", COLOR_SYDNEY },
         { "FX Tokyo", COLOR_TOKYO },
         { "FX London", COLOR_LONDON },
         { "FX New York", COLOR_NEW_YORK },
         { "FX Weekend", COLOR_WEEKEND },
+        { "FX Holiday", COLOR_HOLIDAY },
         { "CME Globex", COLOR_CME },
         { "CME Break", COLOR_PAUSE },
+        { "CME Holiday", COLOR_HOLIDAY },
         { "CME Weekend", COLOR_WEEKEND },
     };
 
@@ -688,41 +1335,52 @@ namespace
         RGB(251, 146, 60)
     };
     const COLORREF MUTED_TEXT_COLOR = RGB(160, 174, 192);
+    const COLORREF HOLIDAY_TEXT_COLOR = RGB(233, 213, 255);
 
     int PairForLane(int LaneIndex, Band Value)
     {
-        switch (LaneIndex)
+        struct LanePairs
         {
-        case LANE_SYDNEY:
-            return Value == BAND_OPEN ? PAIR_SYDNEY : -1;
-        case LANE_TOKYO:
-            return Value == BAND_OPEN ? PAIR_TOKYO : Value == BAND_LUNCH ? PAIR_TOKYO_LUNCH : -1;
-        case LANE_HONG_KONG:
-            return Value == BAND_OPEN ? PAIR_HONG_KONG : Value == BAND_LUNCH ? PAIR_HONG_KONG_LUNCH : -1;
-        case LANE_INDIA:
-            return Value == BAND_OPEN ? PAIR_INDIA : -1;
-        case LANE_LONDON:
-            return Value == BAND_OPEN ? PAIR_LONDON : -1;
-        case LANE_NEW_YORK:
-            if (Value == BAND_OPEN)
-                return PAIR_NEW_YORK;
-            return (Value == BAND_PRE_MARKET || Value == BAND_POST_MARKET) ? PAIR_NEW_YORK_EXTENDED : -1;
-        case LANE_FX_SYDNEY:
-            return Value == BAND_OPEN ? PAIR_FX_SYDNEY : -1;
-        case LANE_FX_TOKYO:
-            return Value == BAND_OPEN ? PAIR_FX_TOKYO : -1;
-        case LANE_FX_LONDON:
-            return Value == BAND_OPEN ? PAIR_FX_LONDON : -1;
-        case LANE_FX_NEW_YORK:
-            return Value == BAND_OPEN ? PAIR_FX_NEW_YORK : -1;
-        case LANE_CME:
-            if (Value == BAND_OPEN)
-                return PAIR_CME_OPEN;
-            if (Value == BAND_BREAK)
-                return PAIR_CME_BREAK;
-            return Value == BAND_WEEKEND ? PAIR_CME_WEEKEND : -1;
+            int Open;
+            int Lunch;
+            int Holiday;
+        };
+        static const LanePairs PAIRS[LANE_COUNT] =
+        {
+            { PAIR_SYDNEY, -1, PAIR_SYDNEY_HOLIDAY },
+            { PAIR_TOKYO, PAIR_TOKYO_LUNCH, PAIR_TOKYO_HOLIDAY },
+            { PAIR_HONG_KONG, PAIR_HONG_KONG_LUNCH, PAIR_HONG_KONG_HOLIDAY },
+            { PAIR_INDIA, -1, PAIR_INDIA_HOLIDAY },
+            { PAIR_LONDON, -1, PAIR_LONDON_HOLIDAY },
+            { PAIR_NEW_YORK, -1, PAIR_NEW_YORK_HOLIDAY },
+            { PAIR_FX_SYDNEY, -1, -1 },
+            { PAIR_FX_TOKYO, -1, -1 },
+            { PAIR_FX_LONDON, -1, -1 },
+            { PAIR_FX_NEW_YORK, -1, -1 },
+            { PAIR_CME_OPEN, -1, PAIR_CME_HOLIDAY },
+        };
+
+        if (LaneIndex < 0 || LaneIndex >= LANE_COUNT)
+            return -1;
+
+        switch (Value)
+        {
+        case BAND_OPEN:
+            return PAIRS[LaneIndex].Open;
+        case BAND_LUNCH:
+            return PAIRS[LaneIndex].Lunch;
+        case BAND_HOLIDAY:
+            return PAIRS[LaneIndex].Holiday;
+        case BAND_PRE_MARKET:
+        case BAND_POST_MARKET:
+            return LaneIndex == LANE_NEW_YORK ? PAIR_NEW_YORK_EXTENDED : -1;
+        case BAND_BREAK:
+            return LaneIndex == LANE_CME ? PAIR_CME_BREAK : -1;
+        case BAND_WEEKEND:
+            return LaneIndex == LANE_CME ? PAIR_CME_WEEKEND : -1;
+        default:
+            return -1;
         }
-        return -1;
     }
 
     int PairForRow(int RowIndex, Band Value)
@@ -730,7 +1388,7 @@ namespace
         if (RowIndex == ROW_STOCKS)
             return Value == BAND_WEEKEND ? PAIR_STOCKS_WEEKEND : -1;
         if (RowIndex == ROW_FOREX)
-            return Value == BAND_WEEKEND ? PAIR_FX_WEEKEND : -1;
+            return Value == BAND_WEEKEND ? PAIR_FX_WEEKEND : Value == BAND_HOLIDAY ? PAIR_FX_HOLIDAY : -1;
         return -1;
     }
 
@@ -816,8 +1474,8 @@ namespace
         }
     }
 
-    // "LDN  1:17:53 left", "TKY  opens in 8:17:53", "NY  pre-market, opens in 2:10:00"
-    SCString LaneStatus(int LaneIndex, const LaneOutlook& Lane)
+    // "LDN  1:17:53 left", "TKY  opens in 8:17:53", "NY  Thanksgiving, opens in 1d 2:10:00"
+    SCString LaneStatus(int LaneIndex, const LaneOutlook& Lane, const Clocks& Now)
     {
         SCString Text = LaneShortName(LaneIndex);
         Text += "  ";
@@ -850,6 +1508,10 @@ namespace
             break;
         case BAND_WEEKEND:
             Text += "weekend, ";
+            break;
+        case BAND_HOLIDAY:
+            Text += HolidayName(LaneIndex, Now);
+            Text += ", ";
             break;
         default:
             break;
@@ -916,6 +1578,7 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
     SCInputRef Input_ShowWeekends = sc.Input[8];
     SCInputRef Input_ShowExtendedHours = sc.Input[9];
     SCInputRef Input_ShowLunchBreaks = sc.Input[10];
+    SCInputRef Input_ShowHolidays = sc.Input[52];
 
     // Inputs 11-21 switch each lane on or off, in lane order
     const int LANE_INPUT_BASE = 11;
@@ -1020,6 +1683,10 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
         Input_ShowLunchBreaks.Name = "Show Tokyo and Hong Kong Lunch";
         Input_ShowLunchBreaks.SetYesNo(true);
 
+        Input_ShowHolidays.Name = "Show Holidays and Early Closes";
+        Input_ShowHolidays.SetYesNo(true);
+        Input_ShowHolidays.SetDescription("Exchange holidays and early closes in each city's calendar, and CME holiday hours.");
+
         static const char* const LANE_INPUT_NAMES[LANE_COUNT] =
         {
             "Stocks: Sydney (ASX)", "Stocks: Tokyo (TSE)", "Stocks: Hong Kong (HKEX)", "Stocks: India (NSE)",
@@ -1070,6 +1737,7 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
     Config.ShowExtendedHours = Input_ShowExtendedHours.GetYesNo() != 0;
     Config.ShowLunchBreaks = Input_ShowLunchBreaks.GetYesNo() != 0;
     Config.ShowWeekends = Input_ShowWeekends.GetYesNo() != 0;
+    Config.ShowHolidays = Input_ShowHolidays.GetYesNo() != 0;
 
     const bool RowEnabled[ROW_COUNT] =
         { Input_ShowStocks.GetYesNo() != 0, Input_ShowForex.GetYesNo() != 0, Input_ShowCme.GetYesNo() != 0 };
@@ -1119,9 +1787,6 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
     //--------------------------------------------------------------------------
     // Classify the bar and draw its bands
     //--------------------------------------------------------------------------
-    SCFloatArrayRef StoredBands = sc.Subgraph[0].Arrays[0];
-    (void)StoredBands;
-
     auto ClassifyIndex = [&](int Index) -> Snapshot
     {
         const Instant BarStart = ToInstant(sc.BaseDateTimeIn[Index]);
@@ -1194,6 +1859,7 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
     CityClockCache LookAheadCache;
     auto LookAheadClocks = [&](Instant ChartTime) { return LookAheadCache.At(sc, ChartTime); };
     const Outlook Ahead = LookAhead(LookAheadClocks, Now, Config);
+    const Clocks NowClocks = LookAheadClocks(Now);
 
     //--------------------------------------------------------------------------
     // Status line in the region name
@@ -1349,8 +2015,9 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
 
         const LaneOutlook& Lane = Ahead.Lanes[LaneIndex];
         PlaceText(LaneLabelBase + LaneIndex, FirstVisible,
-            (Lanes.LaneTop[LaneIndex] + Lanes.LaneBottom[LaneIndex]) / 2.0f, LaneStatus(LaneIndex, Lane),
-            Lane.Now == BAND_OPEN ? LANE_TEXT_COLORS[LaneIndex] : MUTED_TEXT_COLOR, 8, true, DT_LEFT | DT_VCENTER);
+            (Lanes.LaneTop[LaneIndex] + Lanes.LaneBottom[LaneIndex]) / 2.0f, LaneStatus(LaneIndex, Lane, NowClocks),
+            Lane.Now == BAND_OPEN ? LANE_TEXT_COLORS[LaneIndex]
+            : Lane.Now == BAND_HOLIDAY ? HOLIDAY_TEXT_COLOR : MUTED_TEXT_COLOR, 8, true, DT_LEFT | DT_VCENTER);
     }
 
     // Band labels name the quieter states inside the bands wide enough to hold
@@ -1388,12 +2055,16 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
                 while (End + 1 <= LastVisible && StoredBand(Unit, End + 1) == Value)
                     ++End;
 
+                const int Center = (Start + End) / 2;
                 const char* Word = BandWord(Value);
+                if (Value == BAND_HOLIDAY)
+                    Word = HolidayName(IsLane ? Unit : LANE_FX_NEW_YORK, ClocksAt(ToInstant(sc.BaseDateTimeIn[Center])));
+
                 const int Width = (End - Start + 1) * Spacing;
                 if (Word[0] != '\0' && Width >= static_cast<int>(strlen(Word)) * 7 + 10)
                 {
-                    PlaceText(BandLabelBase + Placed, (Start + End) / 2, Middle, Word, MUTED_TEXT_COLOR, 7, false,
-                        DT_CENTER | DT_VCENTER);
+                    PlaceText(BandLabelBase + Placed, Center, Middle, Word,
+                        Value == BAND_HOLIDAY ? HOLIDAY_TEXT_COLOR : MUTED_TEXT_COLOR, 7, false, DT_CENTER | DT_VCENTER);
                     ++Placed;
                 }
 
