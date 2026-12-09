@@ -406,7 +406,8 @@ namespace MarketSchedule
         {
             if (D == 25 || (D == 27 && (W == 1 || W == 2)))
                 return HK_CHRISTMAS;
-            if (D == 26 || (D == 28 && W == 1))
+            // A Boxing Day on Saturday has no substitute in Hong Kong
+            if (D == 26)
                 return HK_BOXING_DAY;
             if (D == 24)
                 return HK_CHRISTMAS_EVE;
@@ -1413,7 +1414,10 @@ namespace
 
     // Converts chart time to each city's wall clock. An offset only changes at a
     // clock change, so each chart day is measured at both ends and searched in
-    // 15-minute steps only when the two differ.
+    // 15-minute steps only when the two differ. A day where the chart's zone and
+    // a city both change, such as a US clock-change Sunday on a Chicago chart,
+    // can be off for the hours between the two changes. Those hours fall on a
+    // weekend, when every market is closed.
     class CityClockCache
     {
     public:
@@ -1962,6 +1966,11 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
         Snapshot State = ClassifyBar(ClocksAt, BarStart, SecondsPerBar, Config);
         const Instant BarEnd = BarStart + SecondsPerBar;
 
+        // Daily and longer bars always have gaps between them, so only intraday
+        // bars mark the closures their gaps cover
+        if (BarPeriod.ChartDataType != INTRADAY_DATA)
+            return State;
+
         if (Index + 1 < sc.ArraySize)
             MarkGapAfterBar(ClocksAt, BarEnd, ToInstant(sc.BaseDateTimeIn[Index + 1]), Config, State);
         else if (SecondsPerBar > 0)
@@ -2025,20 +2034,33 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
                 && Before != BAND_OPEN && Before != BAND_LUNCH;
         };
 
+        // Sierra Chart keeps one alert per bar, so every open on this bar goes
+        // into one message
+        SCString Message;
+        auto Add = [&](const char* Event)
+        {
+            if (!Message.IsEmpty())
+                Message += ", ";
+            Message += Event;
+        };
+
         for (int LaneIndex = LANE_SYDNEY; LaneIndex <= LANE_NEW_YORK; ++LaneIndex)
         {
             if (Opened(LaneIndex))
-                sc.SetAlert(AlertSound - 1, SCString(LaneFullName(LaneIndex)) + " open");
+                Add((SCString(LaneFullName(LaneIndex)) + " open").GetChars());
         }
 
         const bool Overlap = BandAt(LANE_FX_LONDON, sc.Index) == BAND_OPEN && BandAt(LANE_FX_NEW_YORK, sc.Index) == BAND_OPEN;
         const bool OverlapBefore = BandAt(LANE_FX_LONDON, sc.Index - 1) == BAND_OPEN
             && BandAt(LANE_FX_NEW_YORK, sc.Index - 1) == BAND_OPEN;
         if (Lanes.LaneVisible[LANE_FX_LONDON] && Lanes.LaneVisible[LANE_FX_NEW_YORK] && Overlap && !OverlapBefore)
-            sc.SetAlert(AlertSound - 1, "London and New York forex overlap");
+            Add("London and New York forex overlap");
 
         if (Opened(LANE_CME))
-            sc.SetAlert(AlertSound - 1, "CME Globex open");
+            Add("CME Globex open");
+
+        if (!Message.IsEmpty())
+            sc.SetAlert(AlertSound - 1, Message);
     }
 
     //--------------------------------------------------------------------------
@@ -2051,10 +2073,15 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
     if (BoxesAllowed)
     {
         const bool BodyRange = Input_BoxRange.GetIndex() == 1;
-        const float BarHigh = BodyRange ? (sc.Open[sc.Index] > sc.Close[sc.Index] ? sc.Open[sc.Index] : sc.Close[sc.Index])
-            : sc.High[sc.Index];
-        const float BarLow = BodyRange ? (sc.Open[sc.Index] < sc.Close[sc.Index] ? sc.Open[sc.Index] : sc.Close[sc.Index])
-            : sc.Low[sc.Index];
+        auto Widen = [&](int Index, double& High, double& Low)
+        {
+            const double Top = BodyRange ? (sc.Open[Index] > sc.Close[Index] ? sc.Open[Index] : sc.Close[Index])
+                : sc.High[Index];
+            const double Bottom = BodyRange ? (sc.Open[Index] < sc.Close[Index] ? sc.Open[Index] : sc.Close[Index])
+                : sc.Low[Index];
+            High = Top > High ? Top : High;
+            Low = Bottom < Low ? Bottom : Low;
+        };
         const Instant Cutoff = ToInstant(sc.BaseDateTimeIn[sc.ArraySize - 1])
             - static_cast<Instant>(Input_BoxDays.GetInt()) * DAY_SECONDS;
         const int BoxBase = 60000000 + (sc.StudyGraphInstanceID % 100) * 60000;
@@ -2127,8 +2154,17 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
         {
             int& Active = sc.GetPersistentInt(100 + Hub * 2);
             int& StartIndex = sc.GetPersistentInt(101 + Hub * 2);
+            // The range of the session's finished bars. The newest bar is added
+            // on each update, and kept only once it is finished, so a bar still
+            // forming cannot leave its passing prices behind.
+            int& Through = sc.GetPersistentInt(200 + Hub);
             double& High = sc.GetPersistentDouble(100 + Hub * 2);
             double& Low = sc.GetPersistentDouble(101 + Hub * 2);
+            auto FinishBefore = [&](int Index)
+            {
+                for (; Through < Index; ++Through)
+                    Widen(Through, High, Low);
+            };
 
             if (sc.Index == 0)
                 Active = 0;
@@ -2140,7 +2176,10 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
             if (Active && !InSession)
             {
                 if (StartIndex < sc.Index)
+                {
+                    FinishBefore(sc.Index);
                     DrawBox(Hub, StartIndex, sc.Index - 1, High, Low, false);
+                }
                 Active = 0;
             }
 
@@ -2151,19 +2190,18 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
             {
                 Active = 1;
                 StartIndex = sc.Index;
-                High = BarHigh;
-                Low = BarLow;
+                Through = sc.Index;
+                High = -1.0e300;
+                Low = 1.0e300;
             }
-            else
-            {
-                if (BarHigh > High)
-                    High = BarHigh;
-                if (BarLow < Low)
-                    Low = BarLow;
-            }
+            FinishBefore(sc.Index);
 
             if (sc.Index == sc.ArraySize - 1)
-                DrawBox(Hub, StartIndex, sc.Index, High, Low, true);
+            {
+                double LiveHigh = High, LiveLow = Low;
+                Widen(sc.Index, LiveHigh, LiveLow);
+                DrawBox(Hub, StartIndex, sc.Index, LiveHigh, LiveLow, true);
+            }
         }
     }
 

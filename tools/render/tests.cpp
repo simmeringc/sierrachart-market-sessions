@@ -92,6 +92,8 @@ static void TestHolidays()
     CHECK_EQ(JpHolidayCode(Date(2026, 5, 6)), JP_GOLDEN_WEEK);
     CHECK_EQ(HkHolidayCode(Date(2026, 2, 17)), HK_LUNAR_NEW_YEAR);
     CHECK_EQ(HkHolidayCode(Date(2026, 12, 24)), HK_CHRISTMAS_EVE);
+    // Outside the tables: a Saturday Boxing Day has no Monday substitute
+    CHECK_EQ(HkHolidayCode(Date(2020, 12, 28)), 0);
     CHECK_EQ(InHolidayCode(Date(2026, 11, 10)), IN_DIWALI);
 
     CHECK(std::strcmp(UsHolidayName(US_THANKSGIVING), "Thanksgiving") == 0);
