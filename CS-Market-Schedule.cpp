@@ -963,6 +963,12 @@ namespace MarketSchedule
         }
     }
 
+    // A stock exchange's price box spans its regular session, lunch included
+    inline bool InSessionBox(Band Value)
+    {
+        return Value == BAND_OPEN || Value == BAND_LUNCH;
+    }
+
     //--------------------------------------------------------------------------
     // Bars
     //--------------------------------------------------------------------------
@@ -1579,6 +1585,16 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
     SCInputRef Input_ShowExtendedHours = sc.Input[9];
     SCInputRef Input_ShowLunchBreaks = sc.Input[10];
     SCInputRef Input_ShowHolidays = sc.Input[52];
+    SCInputRef Input_ShowBoxes = sc.Input[53];
+    SCInputRef Input_BoxDays = sc.Input[54];
+    SCInputRef Input_BoxRange = sc.Input[55];
+    SCInputRef Input_ShowBoxLabels = sc.Input[56];
+    SCInputRef Input_ShowBoxMidline = sc.Input[57];
+    SCInputRef Input_BoxTransparency = sc.Input[58];
+
+    // Inputs 59-64 pick the exchanges that get boxes, in lane order
+    const int BOX_INPUT_BASE = 59;
+    const int BOX_COUNT = LANE_NEW_YORK + 1;
 
     // Inputs 11-21 switch each lane on or off, in lane order
     const int LANE_INPUT_BASE = 11;
@@ -1686,6 +1702,40 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
         Input_ShowHolidays.Name = "Show Holidays and Early Closes";
         Input_ShowHolidays.SetYesNo(true);
         Input_ShowHolidays.SetDescription("Exchange holidays and early closes in each city's calendar, and CME holiday hours.");
+
+        Input_ShowBoxes.Name = "Show Session Boxes on Price Graph";
+        Input_ShowBoxes.SetYesNo(true);
+        Input_ShowBoxes.SetDescription("Box each exchange's session range on the price graph. Hidden on bars of 4 hours and longer.");
+
+        Input_BoxDays.Name = "Session Boxes: Days of History";
+        Input_BoxDays.SetInt(5);
+        Input_BoxDays.SetIntLimits(1, 60);
+
+        Input_BoxRange.Name = "Session Boxes: Range";
+        Input_BoxRange.SetCustomInputStrings("High to Low;Open to Close");
+        Input_BoxRange.SetCustomInputIndex(0);
+
+        Input_ShowBoxLabels.Name = "Session Boxes: Show Labels";
+        Input_ShowBoxLabels.SetYesNo(true);
+
+        Input_ShowBoxMidline.Name = "Session Boxes: Show Midline";
+        Input_ShowBoxMidline.SetYesNo(false);
+        Input_ShowBoxMidline.SetDescription("A dotted line at the middle of each box.");
+
+        Input_BoxTransparency.Name = "Session Boxes: Fill Transparency";
+        Input_BoxTransparency.SetInt(88);
+        Input_BoxTransparency.SetIntLimits(0, 100);
+
+        static const char* const BOX_INPUT_NAMES[BOX_COUNT] =
+        {
+            "Session Box: Sydney", "Session Box: Tokyo", "Session Box: Hong Kong", "Session Box: India",
+            "Session Box: London", "Session Box: New York"
+        };
+        for (int Hub = 0; Hub < BOX_COUNT; ++Hub)
+        {
+            sc.Input[BOX_INPUT_BASE + Hub].Name = BOX_INPUT_NAMES[Hub];
+            sc.Input[BOX_INPUT_BASE + Hub].SetYesNo(true);
+        }
 
         static const char* const LANE_INPUT_NAMES[LANE_COUNT] =
         {
@@ -1837,6 +1887,132 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
     // A new bar settles the closure mark on the bar before it
     if (sc.Index > 0 && sc.Index == sc.UpdateStartIndex && !sc.IsFullRecalculation)
         DrawBar(sc.Index - 1, ClassifyIndex(sc.Index - 1));
+
+    //--------------------------------------------------------------------------
+    // Session boxes on the price graph. Each box is drawn when its session
+    // ends, and redrawn on every update while it is live.
+    //--------------------------------------------------------------------------
+    const bool BoxesAllowed = Input_ShowBoxes.GetYesNo() && BarPeriod.ChartDataType == INTRADAY_DATA
+        && (SecondsPerBar == 0 || SecondsPerBar < 4 * 3600);
+
+    if (BoxesAllowed)
+    {
+        const bool BodyRange = Input_BoxRange.GetIndex() == 1;
+        const float BarHigh = BodyRange ? (sc.Open[sc.Index] > sc.Close[sc.Index] ? sc.Open[sc.Index] : sc.Close[sc.Index])
+            : sc.High[sc.Index];
+        const float BarLow = BodyRange ? (sc.Open[sc.Index] < sc.Close[sc.Index] ? sc.Open[sc.Index] : sc.Close[sc.Index])
+            : sc.Low[sc.Index];
+        const Instant Cutoff = ToInstant(sc.BaseDateTimeIn[sc.ArraySize - 1])
+            - static_cast<Instant>(Input_BoxDays.GetInt()) * DAY_SECONDS;
+        const int BoxBase = 60000000 + (sc.StudyGraphInstanceID % 100) * 60000;
+
+        auto DrawBox = [&](int Hub, int StartIndex, int EndIndex, double High, double Low, bool Live)
+        {
+            if (ToInstant(sc.BaseDateTimeIn[StartIndex]) < Cutoff)
+                return;
+
+            const int LineBase = BoxBase + Hub * 9000 + (sc.BaseDateTimeIn[StartIndex].GetDate() % 3000) * 3;
+            const COLORREF Color = sc.Subgraph[PairForLane(Hub, BAND_OPEN) * 2].PrimaryColor;
+
+            s_UseTool Box;
+            Box.Clear();
+            Box.ChartNumber = sc.ChartNumber;
+            Box.DrawingType = DRAWING_RECTANGLEHIGHLIGHT;
+            Box.Region = 0;
+            Box.AddMethod = UTAM_ADD_OR_ADJUST;
+            Box.LineNumber = LineBase;
+            Box.BeginIndex = StartIndex;
+            Box.EndIndex = EndIndex;
+            Box.BeginValue = static_cast<float>(High);
+            Box.EndValue = static_cast<float>(Low);
+            Box.Color = Color;
+            Box.SecondaryColor = Color;
+            Box.LineWidth = 1;
+            Box.TransparencyLevel = Input_BoxTransparency.GetInt();
+            Box.DrawUnderneathMainGraph = 1;
+            sc.UseTool(Box);
+
+            if (Input_ShowBoxLabels.GetYesNo())
+            {
+                s_UseTool Label;
+                Label.Clear();
+                Label.ChartNumber = sc.ChartNumber;
+                Label.DrawingType = DRAWING_TEXT;
+                Label.Region = 0;
+                Label.AddMethod = UTAM_ADD_OR_ADJUST;
+                Label.LineNumber = LineBase + 1;
+                Label.BeginIndex = StartIndex;
+                Label.BeginValue = static_cast<float>(High);
+                Label.Text = Live ? SCString(LaneShortName(Hub)) + " live" : SCString(LaneShortName(Hub));
+                Label.Color = LANE_TEXT_COLORS[Hub];
+                Label.FontSize = 8;
+                Label.FontBold = 1;
+                Label.TextAlignment = DT_LEFT | DT_BOTTOM;
+                sc.UseTool(Label);
+            }
+
+            if (Input_ShowBoxMidline.GetYesNo())
+            {
+                s_UseTool Line;
+                Line.Clear();
+                Line.ChartNumber = sc.ChartNumber;
+                Line.DrawingType = DRAWING_LINE;
+                Line.Region = 0;
+                Line.AddMethod = UTAM_ADD_OR_ADJUST;
+                Line.LineNumber = LineBase + 2;
+                Line.BeginIndex = StartIndex;
+                Line.EndIndex = EndIndex;
+                Line.BeginValue = Line.EndValue = static_cast<float>((High + Low) / 2.0);
+                Line.Color = LANE_TEXT_COLORS[Hub];
+                Line.LineWidth = 1;
+                Line.LineStyle = LINESTYLE_DOT;
+                sc.UseTool(Line);
+            }
+        };
+
+        for (int Hub = 0; Hub < BOX_COUNT; ++Hub)
+        {
+            int& Active = sc.GetPersistentInt(100 + Hub * 2);
+            int& StartIndex = sc.GetPersistentInt(101 + Hub * 2);
+            double& High = sc.GetPersistentDouble(100 + Hub * 2);
+            double& Low = sc.GetPersistentDouble(101 + Hub * 2);
+
+            if (sc.Index == 0)
+                Active = 0;
+
+            const bool Enabled = sc.Input[BOX_INPUT_BASE + Hub].GetYesNo() && Lanes.LaneVisible[Hub];
+            const bool InSession = Enabled && InSessionBox(static_cast<Band>(static_cast<int>(
+                sc.Subgraph[Hub / MAX_SUBGRAPH_EXTRA_ARRAYS].Arrays[Hub % MAX_SUBGRAPH_EXTRA_ARRAYS][sc.Index])));
+
+            if (Active && !InSession)
+            {
+                if (StartIndex < sc.Index)
+                    DrawBox(Hub, StartIndex, sc.Index - 1, High, Low, false);
+                Active = 0;
+            }
+
+            if (!InSession)
+                continue;
+
+            if (!Active || sc.Index < StartIndex)
+            {
+                Active = 1;
+                StartIndex = sc.Index;
+                High = BarHigh;
+                Low = BarLow;
+            }
+            else
+            {
+                if (BarHigh > High)
+                    High = BarHigh;
+                if (BarLow < Low)
+                    Low = BarLow;
+            }
+
+            if (sc.Index == sc.ArraySize - 1)
+                DrawBox(Hub, StartIndex, sc.Index, High, Low, true);
+        }
+    }
 
     if (sc.Index != sc.ArraySize - 1)
         return;
