@@ -1129,6 +1129,37 @@ namespace MarketSchedule
     }
 
     //--------------------------------------------------------------------------
+    // Colors as 0xRRGGBB
+    //--------------------------------------------------------------------------
+    namespace Colors
+    {
+        const unsigned SYDNEY = 0x9A6C1E;
+        const unsigned TOKYO = 0x0E7694;
+        const unsigned HONG_KONG = 0xBE123C;
+        const unsigned INDIA = 0xC2410C;
+        const unsigned LONDON = 0x2554BC;
+        const unsigned NEW_YORK = 0x16864C;
+        const unsigned EXTENDED = 0x114731;
+        const unsigned CME = 0x843E12;
+        const unsigned PAUSE = 0x445062;
+        const unsigned WEEKEND = 0x222A3C;
+        const unsigned HOLIDAY = 0x5C2E80;
+        const unsigned MUTED_TEXT = 0xA0AEC0;
+        const unsigned HOLIDAY_TEXT = 0xE9D5FF;
+    }
+
+    // Label colors, brighter than the bands they name
+    inline unsigned LaneTextColor(int LaneIndex)
+    {
+        static const unsigned TEXT[LANE_COUNT] =
+        {
+            0xEAB308, 0x22D3EE, 0xFB7185, 0xFB923C, 0x60A5FA, 0x34D399,
+            0xEAB308, 0x22D3EE, 0x60A5FA, 0x34D399, 0xFB923C
+        };
+        return (LaneIndex >= 0 && LaneIndex < LANE_COUNT) ? TEXT[LaneIndex] : Colors::MUTED_TEXT;
+    }
+
+    //--------------------------------------------------------------------------
     // Layout: rows from the top are stocks, forex and CME, one lane per market
     //--------------------------------------------------------------------------
     struct Layout
@@ -1491,17 +1522,22 @@ namespace
         COLORREF Color;
     };
 
-    const COLORREF COLOR_SYDNEY = RGB(154, 108, 30);
-    const COLORREF COLOR_TOKYO = RGB(14, 118, 148);
-    const COLORREF COLOR_HONG_KONG = RGB(190, 18, 60);
-    const COLORREF COLOR_INDIA = RGB(194, 65, 12);
-    const COLORREF COLOR_LONDON = RGB(37, 84, 188);
-    const COLORREF COLOR_NEW_YORK = RGB(22, 134, 76);
-    const COLORREF COLOR_EXTENDED = RGB(17, 71, 49);
-    const COLORREF COLOR_CME = RGB(132, 62, 18);
-    const COLORREF COLOR_PAUSE = RGB(68, 80, 98);
-    const COLORREF COLOR_WEEKEND = RGB(34, 42, 60);
-    const COLORREF COLOR_HOLIDAY = RGB(92, 46, 128);
+    constexpr COLORREF ToColorRef(unsigned Hex)
+    {
+        return RGB((Hex >> 16) & 0xFF, (Hex >> 8) & 0xFF, Hex & 0xFF);
+    }
+
+    const COLORREF COLOR_SYDNEY = ToColorRef(Colors::SYDNEY);
+    const COLORREF COLOR_TOKYO = ToColorRef(Colors::TOKYO);
+    const COLORREF COLOR_HONG_KONG = ToColorRef(Colors::HONG_KONG);
+    const COLORREF COLOR_INDIA = ToColorRef(Colors::INDIA);
+    const COLORREF COLOR_LONDON = ToColorRef(Colors::LONDON);
+    const COLORREF COLOR_NEW_YORK = ToColorRef(Colors::NEW_YORK);
+    const COLORREF COLOR_EXTENDED = ToColorRef(Colors::EXTENDED);
+    const COLORREF COLOR_CME = ToColorRef(Colors::CME);
+    const COLORREF COLOR_PAUSE = ToColorRef(Colors::PAUSE);
+    const COLORREF COLOR_WEEKEND = ToColorRef(Colors::WEEKEND);
+    const COLORREF COLOR_HOLIDAY = ToColorRef(Colors::HOLIDAY);
 
     const PairStyle PAIR_STYLES[PAIR_COUNT] =
     {
@@ -1533,15 +1569,8 @@ namespace
         { "CME Weekend", COLOR_WEEKEND },
     };
 
-    // Label colors, brighter than the bands they name
-    const COLORREF LANE_TEXT_COLORS[LANE_COUNT] =
-    {
-        RGB(234, 179, 8), RGB(34, 211, 238), RGB(251, 113, 133), RGB(251, 146, 60), RGB(96, 165, 250),
-        RGB(52, 211, 153), RGB(234, 179, 8), RGB(34, 211, 238), RGB(96, 165, 250), RGB(52, 211, 153),
-        RGB(251, 146, 60)
-    };
-    const COLORREF MUTED_TEXT_COLOR = RGB(160, 174, 192);
-    const COLORREF HOLIDAY_TEXT_COLOR = RGB(233, 213, 255);
+    const COLORREF MUTED_TEXT_COLOR = ToColorRef(Colors::MUTED_TEXT);
+    const COLORREF HOLIDAY_TEXT_COLOR = ToColorRef(Colors::HOLIDAY_TEXT);
 
     int PairForLane(int LaneIndex, Band Value)
     {
@@ -2066,7 +2095,7 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
                 Label.BeginIndex = StartIndex;
                 Label.BeginValue = static_cast<float>(High);
                 Label.Text = Live ? SCString(LaneShortName(Hub)) + " live" : SCString(LaneShortName(Hub));
-                Label.Color = LANE_TEXT_COLORS[Hub];
+                Label.Color = ToColorRef(LaneTextColor(Hub));
                 Label.FontSize = 8;
                 Label.FontBold = 1;
                 Label.TextAlignment = DT_LEFT | DT_BOTTOM;
@@ -2085,7 +2114,7 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
                 Line.BeginIndex = StartIndex;
                 Line.EndIndex = EndIndex;
                 Line.BeginValue = Line.EndValue = static_cast<float>((High + Low) / 2.0);
-                Line.Color = LANE_TEXT_COLORS[Hub];
+                Line.Color = ToColorRef(LaneTextColor(Hub));
                 Line.LineWidth = 1;
                 Line.LineStyle = LINESTYLE_DOT;
                 sc.UseTool(Line);
@@ -2210,8 +2239,13 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
     const int BandLabelBase = LabelBase + 100;
     const int MAX_BAND_LABELS = 9000;
 
+    uint32_t Background = 0;
+    uint32_t UnusedWidth = 0;
+    SubgraphLineStyles UnusedStyle = LINESTYLE_SOLID;
+    sc.GetGraphicsSetting(sc.ChartNumber, n_ACSIL::GRAPHICS_SETTING_CHART_BACKGROUND, Background, UnusedWidth, UnusedStyle);
+
     auto PlaceText = [&](int LineNumber, int BarIndex, float Value, const SCString& Text, COLORREF Color,
-        int FontSize, bool Bold, int Alignment)
+        int FontSize, bool Bold, int Alignment, bool Backed = false)
     {
         s_UseTool Tool;
         Tool.Clear();
@@ -2227,6 +2261,12 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
         Tool.FontSize = FontSize;
         Tool.FontBold = Bold ? 1 : 0;
         Tool.TextAlignment = Alignment;
+        if (Backed)
+        {
+            // Back the text with the chart background so it reads over the bands
+            Tool.FontBackColor = Background;
+            Tool.TransparentLabelBackground = 0;
+        }
         sc.UseTool(Tool);
     };
 
@@ -2244,8 +2284,8 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
         const LaneOutlook& Lane = Ahead.Lanes[LaneIndex];
         PlaceText(LaneLabelBase + LaneIndex, FirstVisible,
             (Lanes.LaneTop[LaneIndex] + Lanes.LaneBottom[LaneIndex]) / 2.0f, LaneStatus(LaneIndex, Lane, NowClocks),
-            Lane.Now == BAND_OPEN ? LANE_TEXT_COLORS[LaneIndex]
-            : Lane.Now == BAND_HOLIDAY ? HOLIDAY_TEXT_COLOR : MUTED_TEXT_COLOR, 8, true, DT_LEFT | DT_VCENTER);
+            Lane.Now == BAND_OPEN ? ToColorRef(LaneTextColor(LaneIndex))
+            : Lane.Now == BAND_HOLIDAY ? HOLIDAY_TEXT_COLOR : MUTED_TEXT_COLOR, 8, true, DT_LEFT | DT_VCENTER, true);
     }
 
     // Band labels name the quieter states inside the bands wide enough to hold
