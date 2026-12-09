@@ -2,14 +2,14 @@
 // Sierra Chart for these conversions instead.
 #pragma once
 
-#include "../../CS-Market-Schedule.cpp"
+#include "../../CS-Market-Sessions.cpp"
 
 namespace Zones
 {
-    using MarketSchedule::DAY_SECONDS;
-    using MarketSchedule::DaysFromCivil;
-    using MarketSchedule::Instant;
-    using MarketSchedule::ToLocalTime;
+    using MarketSessions::DAY_SECONDS;
+    using MarketSessions::DaysFromCivil;
+    using MarketSessions::Instant;
+    using MarketSessions::ToLocalTime;
 
     // Day number of the Nth Sunday of a month, or the last one when N is 0
     inline long long SundayOf(int Year, int Month, int N)
@@ -74,10 +74,10 @@ namespace Zones
 
     struct ChartClocks
     {
-        MarketSchedule::Clocks operator()(Instant Chart) const
+        MarketSessions::Clocks operator()(Instant Chart) const
         {
             const Instant Utc = UtcFromChart(Chart);
-            MarketSchedule::Clocks Result;
+            MarketSessions::Clocks Result;
             Result.NewYork = ToLocalTime(Utc + NewYork(Utc));
             Result.London = ToLocalTime(Utc + London(Utc));
             Result.Sydney = ToLocalTime(Utc + Sydney(Utc));

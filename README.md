@@ -1,15 +1,15 @@
-<h1 align="center">Market Schedule for Sierra Chart</h1>
+<h1 align="center">Sierra Chart Market Sessions</h1>
 
 <p align="center">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="License: MIT"></a>
   <img src="https://img.shields.io/badge/C%2B%2B-17-00599C.svg" alt="C++17">
   <img src="https://img.shields.io/badge/Sierra%20Chart-ACSIL-1F4E79.svg" alt="Sierra Chart ACSIL">
-  <a href="https://github.com/simmeringc/sierrachart-market-schedule/actions/workflows/ci.yml"><img src="https://github.com/simmeringc/sierrachart-market-schedule/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="https://github.com/simmeringc/sierrachart-market-sessions/actions/workflows/ci.yml"><img src="https://github.com/simmeringc/sierrachart-market-sessions/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
 </p>
 
 <p align="center">The world's trading day under your chart: every exchange, forex desk and Globex break on its own local clock.</p>
 
-Market Schedule is a custom study for [Sierra Chart](https://www.sierrachart.com). It lays a tray under the price graph with three rows. Stocks shows Sydney, Tokyo, Hong Kong, India, London and New York. Forex shows the four interbank desks. CME shows Globex, its daily break and its weekends. Each market keeps its own hours, holidays and clock changes, and the tray counts down to whatever happens next.
+Sierra Chart Market Sessions is a custom study for [Sierra Chart](https://www.sierrachart.com). It lays a tray under the price graph with three rows. Stocks shows Sydney, Tokyo, Hong Kong, India, London and New York. Forex shows the four interbank desks. CME shows Globex, its daily break and its weekends. Each market keeps its own hours, holidays and clock changes, and the tray counts down to whatever happens next.
 
 <a href="docs/images/screenshot.png"><img src="docs/images/screenshot.png" alt="Session boxes over ES 5-minute candles, with the stocks, forex and CME rows below and a status line reading Open: LDN, Next: NY, CME: open"></a>
 
@@ -49,19 +49,19 @@ Market Schedule is a custom study for [Sierra Chart](https://www.sierrachart.com
 
 Sierra Chart runs on Windows. Its Remote Build compiles the study with GCC on Sierra Chart's servers, so no local toolchain is needed. The study was built against the version 2784 headers, and older versions may lack some of the functions it calls.
 
-1. Copy `CS-Market-Schedule.cpp` into the `ACS_Source` folder of your Sierra Chart install, usually `C:\SierraChart\ACS_Source`.
+1. Copy `CS-Market-Sessions.cpp` into the `ACS_Source` folder of your Sierra Chart install, usually `C:\SierraChart\ACS_Source`.
 2. In Sierra Chart, open **Analysis >> Build Custom Studies DLL**, pick the file with **File >> Select Files** and run **Build >> Remote Build**.
-3. Open an intraday chart, choose **Analysis >> Studies**, press **Add Custom Study** and add **Market Schedule**.
+3. Open an intraday chart, choose **Analysis >> Studies**, press **Add Custom Study** and add **Sierra Chart Market Sessions**.
 
 ## Usage
 
 The tray opens in its own region below the price graph, and its name becomes the status line:
 
 ```text
-Market Schedule | 06:47:53 ET (6:47:53 AM) | Open: LDN 4:42:07 | Next: NY in 2:42:07 | FX: LDN | CME: open, break in 10:12:07 | Bar: 2:07
+Market Sessions | 06:47:53 ET (6:47:53 AM) | Open: LDN 4:42:07 | Next: NY in 2:42:07 | FX: LDN | CME: open, break in 10:12:07 | Bar: 2:07
 ```
 
-During bar replay the line starts with `Market Schedule [REPLAY]`.
+During bar replay the line starts with `Market Sessions [REPLAY]`.
 
 The clock shows chart time. **Clock Time Zone Label** set to `Auto` names the chart's zone when it is a common one, such as ET, CT, UTC or JST. Type any other label to show it instead.
 
@@ -108,7 +108,7 @@ Every lane and every box can be turned off on its own. The hours, each in its ma
 
 **Countdowns:** From "now", the system clock in the chart's zone or the replay time, the study walks forward in 5-minute steps for up to eight days and settles each change to the minute.
 
-**One file:** Sierra Chart's Remote Build takes a single source file, so the schedule logic and the study live together in `CS-Market-Schedule.cpp`. The logic sits in its own namespace with no Sierra Chart types, which lets the tests compile it on its own.
+**One file:** Sierra Chart's Remote Build takes a single source file, so the schedule logic and the study live together in `CS-Market-Sessions.cpp`. The logic sits in its own namespace with no Sierra Chart types, which lets the tests compile it on its own.
 
 ## Testing
 

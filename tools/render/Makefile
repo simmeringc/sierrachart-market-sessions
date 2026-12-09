@@ -1,4 +1,4 @@
-# Tests and the screenshot renderer for the schedule core.
+# Tests and the screenshot renderer for the session core.
 # Needs a C++17 compiler. The screenshot also needs Python 3 and rsvg-convert.
 
 CXX ?= g++
@@ -20,11 +20,11 @@ screenshot: $(BUILD)/render $(BARS)
 	@mkdir -p $(dir $(SCREENSHOT))
 	rsvg-convert -w 2400 $(BUILD)/screenshot.svg -o $(SCREENSHOT)
 
-$(BUILD)/tests: tests.cpp zones.h sierrachart.h ../../CS-Market-Schedule.cpp
+$(BUILD)/tests: tests.cpp zones.h sierrachart.h ../../CS-Market-Sessions.cpp
 	@mkdir -p $(BUILD)
 	$(CXX) $(CXXFLAGS) -I. -o $@ tests.cpp
 
-$(BUILD)/render: render.cpp zones.h sierrachart.h ../../CS-Market-Schedule.cpp
+$(BUILD)/render: render.cpp zones.h sierrachart.h ../../CS-Market-Sessions.cpp
 	@mkdir -p $(BUILD)
 	$(CXX) $(CXXFLAGS) -I. -o $@ render.cpp
 

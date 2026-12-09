@@ -1,4 +1,4 @@
-// Tests for the schedule core in CS-Market-Schedule.cpp.
+// Tests for the session core in CS-Market-Sessions.cpp.
 // Build and run: make test
 
 #include "zones.h"
@@ -9,7 +9,7 @@
 #include <utility>
 #include <vector>
 
-using namespace MarketSchedule;
+using namespace MarketSessions;
 using Zones::At;
 
 static int Failures = 0;

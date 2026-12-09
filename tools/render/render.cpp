@@ -1,6 +1,6 @@
 // Renders the study's tray and session boxes over real 5-minute bars as SVG.
-// Every band, label and countdown comes from the schedule core in
-// CS-Market-Schedule.cpp. Only the drawing is done here instead of by Sierra Chart.
+// Every band, label and countdown comes from the session core in
+// CS-Market-Sessions.cpp. Only the drawing is done here instead of by Sierra Chart.
 //
 //   render <bars.csv> <out.svg>
 //
@@ -16,7 +16,7 @@
 #include <string>
 #include <vector>
 
-using namespace MarketSchedule;
+using namespace MarketSessions;
 
 namespace
 {
@@ -395,7 +395,7 @@ int main(int ArgumentCount, char** Arguments)
     const LocalTime NowTime = ToLocalTime(Now);
     const int Hour = NowTime.Seconds / 3600, Minute = NowTime.Seconds % 3600 / 60, Second = NowTime.Seconds % 60;
     char Clock[64];
-    std::snprintf(Clock, sizeof(Clock), "Market Schedule | %02d:%02d:%02d ET (%d:%02d:%02d %s)", Hour, Minute, Second,
+    std::snprintf(Clock, sizeof(Clock), "Market Sessions | %02d:%02d:%02d ET (%d:%02d:%02d %s)", Hour, Minute, Second,
         Hour % 12 == 0 ? 12 : Hour % 12, Minute, Second, Hour < 12 ? "AM" : "PM");
     char Markets[512];
     MarketsStatusText(Ahead, Config, Markets, sizeof(Markets));

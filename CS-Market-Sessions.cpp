@@ -1,5 +1,5 @@
-// CS-Market-Schedule.cpp
-// Market Schedule for Sierra Chart
+// CS-Market-Sessions.cpp
+// Sierra Chart Market Sessions
 //
 // A tray under the price graph with three rows:
 // - Stocks: Sydney, Tokyo, Hong Kong, India, London and New York exchange hours,
@@ -15,15 +15,15 @@
 
 #include "sierrachart.h"
 
-SCDLLName("Market Schedule")
+SCDLLName("Sierra Chart Market Sessions")
 
 //==============================================================================
-// Schedule core
+// Session core
 //
 // Plain C++ with no Sierra Chart types, so the render harness and tests in
 // tools/render can compile the same rules the study runs.
 //==============================================================================
-namespace MarketSchedule
+namespace MarketSessions
 {
     // Seconds since 1970-01-01 00:00 on whatever clock the caller uses
     typedef long long Instant;
@@ -1421,14 +1421,14 @@ namespace MarketSchedule
     }
 }
 
-#ifndef MARKET_SCHEDULE_CORE_ONLY
+#ifndef MARKET_SESSIONS_CORE_ONLY
 
 //==============================================================================
 // Sierra Chart glue
 //==============================================================================
 namespace
 {
-    using namespace MarketSchedule;
+    using namespace MarketSessions;
 
     // Seconds from the Sierra Chart epoch (1899-12-30) to 1970-01-01
     const Instant SIERRA_EPOCH_OFFSET = 25569LL * DAY_SECONDS;
@@ -1718,9 +1718,9 @@ namespace
 }
 
 //==============================================================================
-// Market Schedule study
+// Market Sessions study
 //==============================================================================
-SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
+SCSFExport scsf_MarketSessions(SCStudyInterfaceRef sc)
 {
     //--------------------------------------------------------------------------
     // Inputs
@@ -1789,7 +1789,7 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
 
     if (sc.SetDefaults)
     {
-        sc.GraphName = "Market Schedule";
+        sc.GraphName = "Sierra Chart Market Sessions";
         sc.StudyDescription =
             "Stock exchange, forex desk and CME Globex hours as bands under the price graph. "
             "Each market follows its own local clock, so the bands stay right through every "
@@ -2286,7 +2286,7 @@ SCSFExport scsf_MarketSchedule(SCStudyInterfaceRef sc)
     //--------------------------------------------------------------------------
     // Status line in the region name
     //--------------------------------------------------------------------------
-    SCString Header = "Market Schedule";
+    SCString Header = "Market Sessions";
     if (sc.IsReplayRunning())
         Header += " [REPLAY]";
 
