@@ -7,15 +7,19 @@
   <a href="https://github.com/simmeringc/sierrachart-market-sessions/actions/workflows/ci.yml"><img src="https://github.com/simmeringc/sierrachart-market-sessions/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
 </p>
 
-<p align="center">The world's trading day under your chart: every exchange, forex desk and Globex break on its own local clock.</p>
+<p align="center">See which markets are open, when they close and what opens next.</p>
 
-Sierra Chart Market Sessions is a custom study for [Sierra Chart](https://www.sierrachart.com). It lays a tray under the price graph with three rows. Stocks shows Sydney, Tokyo, Hong Kong, India, London and New York. Forex shows the four interbank desks. CME shows Globex, its daily break and its weekends. Each market keeps its own hours, holidays and clock changes, and the tray counts down to whatever happens next.
+This [Sierra Chart](https://www.sierrachart.com) study adds a session tray below the price chart.
+Its three rows track stock exchanges, forex desks and CME Globex. Each market follows its own
+local clock and holiday calendar, with a countdown to the next open, close or break.
 
-The study builds from one C++17 file. The [offline tests and SVG renderer](#testing) use the same session logic, so you can check a calendar change and see its effect without Sierra Chart or a data feed.
+<a href="https://raw.githubusercontent.com/simmeringc/sierrachart-market-sessions/main/docs/images/tray.svg"><img src="docs/images/tray.svg" alt="Session tray at 10:02:53 ET. London and New York are open, Sydney opens next and CME Globex is trading."></a>
 
-<a href="docs/images/screenshot.png"><img src="docs/images/screenshot.png" alt="Session boxes over ES 5-minute candles, with the stocks, forex and CME rows below and a status line reading Open: LDN, Next: NY, CME: open"></a>
+In this example, London and New York are both open. Compare **LDN** and **FX LDN**.
+The London Stock Exchange closes in **1:27:07**, but the London forex desk stays open
+another **30 minutes**.
 
-<p align="center"><sub>Rendered from the study's session logic on real ES 5-minute bars by <a href="tools/render">tools/render</a>.</sub></p>
+[Open the tray at full size](https://raw.githubusercontent.com/simmeringc/sierrachart-market-sessions/main/docs/images/tray.svg) · [See the full chart](#usage)
 
 ## Contents
 
@@ -51,13 +55,19 @@ The study builds from one C++17 file. The [offline tests and SVG renderer](#test
 
 Sierra Chart runs on Windows. Its Remote Build compiles the study with GCC on Sierra Chart's servers, so no local toolchain is needed. The study was built against the version 2784 headers, and older versions may lack some of the functions it calls.
 
-1. Copy `CS-Market-Sessions.cpp` into the `ACS_Source` folder of your Sierra Chart install, usually `C:\SierraChart\ACS_Source`.
+1. Copy [CS-Market-Sessions.cpp](CS-Market-Sessions.cpp) into the `ACS_Source` folder of your Sierra Chart install, usually `C:\SierraChart\ACS_Source`.
 2. In Sierra Chart, open **Analysis >> Build Custom Studies DLL**, pick the file with **File >> Select Files** and run **Build >> Remote Build**.
 3. Open an intraday chart, choose **Analysis >> Studies**, press **Add Custom Study** and add **Sierra Chart Market Sessions**.
 
 ## Usage
 
-The tray opens in its own region below the price graph, and its name becomes the status line:
+The session tray sits below the price chart. The optional boxes above it mark each exchange’s price range.
+
+<a href="https://raw.githubusercontent.com/simmeringc/sierrachart-market-sessions/main/docs/images/screenshot.png"><img src="docs/images/screenshot.png" alt="Session ranges over five-minute ES candles, with the stock, forex and CME rows below the chart."></a>
+
+[Open the full chart](https://raw.githubusercontent.com/simmeringc/sierrachart-market-sessions/main/docs/images/screenshot.png) · Rendered from real five-minute ES bars with [tools/render](tools/render).
+
+The tray’s status line summarizes the active sessions and counts down to the next events.
 
 ```text
 Market Sessions | 06:47:53 ET (6:47:53 AM) | Open: LDN closes in 4:42:07 | Next: NY in 2:42:07 | FX: LDN | CME: open, break in 10:12:07 | Bar: 2:07
@@ -65,11 +75,9 @@ Market Sessions | 06:47:53 ET (6:47:53 AM) | Open: LDN closes in 4:42:07 | Next:
 
 Turn on **Compact Status Line** to keep the 24-hour clock, open markets, next opening, forex desks, CME state and bar timer. Individual close and break countdowns stay in the lanes.
 
-<a href="docs/images/tray.svg"><img src="docs/images/tray.svg" alt="Compact tray at 10:02:53 ET with London and New York trading, both forex desks open and Sydney next"></a>
-
-<p align="center"><sub>Tray close-up rendered from synthetic five-minute bars with both optional settings on. Labels sit in a separate column for readability.</sub></p>
-
-**Concurrent markets.** At 10:02:53 ET on December 9, 2026, `Open: LDN, NY` means both stock exchanges are trading. London closes in 1:27:07. Its forex desk stays open another 30 minutes.
+The tray close-up at the top of this page uses synthetic five-minute bars for December 9, 2026,
+with **Compact Status Line** and **Colorblind-Friendly Palette** turned on. The renderer places labels
+in a separate column for readability.
 
 **Holiday.** At 14:00 ET on December 24, 2026, the CME lane reads `CME  Christmas Eve, early close, opens in 3d 4:00:00`. The countdown includes the weekend.
 
@@ -126,7 +134,9 @@ Every lane and every box can be turned off on its own. The hours, each in its ma
 
 ## Testing
 
-`tools/render` compiles the schedule logic from the study file with any C++17 compiler and checks calendars, clock changes, holidays, closure marks and countdowns. CI runs it on every push.
+The study builds from one C++17 file. The [offline tests and SVG renderer](tools/render) use the same
+session logic to check calendars, clock changes, holidays, closure marks and countdowns without
+Sierra Chart or a data feed. CI runs the tests on every push.
 
 ```sh
 make -C tools/render test
