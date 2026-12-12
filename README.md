@@ -13,13 +13,15 @@ This [Sierra Chart](https://www.sierrachart.com) study adds a session tray below
 Its three rows track stock exchanges, forex desks and CME Globex. Each market follows its own
 local clock and holiday calendar, with a countdown to the next open, close or break.
 
+**Session tray at 10:02 ET** · London’s forex desk **FX LDN** stays open 30 minutes after **LDN** closes.
+
 <a href="https://raw.githubusercontent.com/simmeringc/sierrachart-market-sessions/main/docs/images/tray.svg"><img src="docs/images/tray.svg" alt="Session tray at 10:02:53 ET. London and New York are open, Sydney opens next and CME Globex is trading."></a>
 
-In this example, London and New York are both open. Compare **LDN** and **FX LDN**.
-The London Stock Exchange closes in **1:27:07**, but the London forex desk stays open
-another **30 minutes**.
+**Full chart at 06:47 ET** · The blue **LDN live** box on the right marks London’s high and low so far.
 
-[Open the tray at full size](https://raw.githubusercontent.com/simmeringc/sierrachart-market-sessions/main/docs/images/tray.svg) · [See the full chart](#usage)
+<a href="https://raw.githubusercontent.com/simmeringc/sierrachart-market-sessions/main/docs/images/screenshot.png"><img src="docs/images/screenshot.png" alt="Session ranges over five-minute ES candles, with the stock, forex and CME rows below the chart."></a>
+
+Full size · [Session tray](https://raw.githubusercontent.com/simmeringc/sierrachart-market-sessions/main/docs/images/tray.svg) · [Full chart](https://raw.githubusercontent.com/simmeringc/sierrachart-market-sessions/main/docs/images/screenshot.png)
 
 ## Contents
 
@@ -61,11 +63,7 @@ Sierra Chart runs on Windows. Its Remote Build compiles the study with GCC on Si
 
 ## Usage
 
-The session tray sits below the price chart. The optional boxes above it mark each exchange’s price range.
-
-<a href="https://raw.githubusercontent.com/simmeringc/sierrachart-market-sessions/main/docs/images/screenshot.png"><img src="docs/images/screenshot.png" alt="Session ranges over five-minute ES candles, with the stock, forex and CME rows below the chart."></a>
-
-[Open the full chart](https://raw.githubusercontent.com/simmeringc/sierrachart-market-sessions/main/docs/images/screenshot.png) · Rendered from real five-minute ES bars with [tools/render](tools/render).
+To keep the tray and hide the price ranges, turn off **Show Session Boxes on Price Graph**.
 
 The tray’s status line summarizes the active sessions and counts down to the next events.
 
@@ -75,9 +73,9 @@ Market Sessions | 06:47:53 ET (6:47:53 AM) | Open: LDN closes in 4:42:07 | Next:
 
 Turn on **Compact Status Line** to keep the 24-hour clock, open markets, next opening, forex desks, CME state and bar timer. Individual close and break countdowns stay in the lanes.
 
-The tray close-up at the top of this page uses synthetic five-minute bars for December 9, 2026,
-with **Compact Status Line** and **Colorblind-Friendly Palette** turned on. The renderer places labels
-in a separate column for readability.
+Both examples above come from [tools/render](tools/render). The full chart uses real five-minute ES bars.
+The close-up uses synthetic five-minute bars for December 9, 2026, with **Compact Status Line**
+and **Colorblind-Friendly Palette** turned on. The renderer places labels in a separate column for readability.
 
 **Holiday.** At 14:00 ET on December 24, 2026, the CME lane reads `CME  Christmas Eve, early close, opens in 3d 4:00:00`. The countdown includes the weekend.
 
