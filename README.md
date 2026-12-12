@@ -1,13 +1,13 @@
-<h1 align="center">Sierra Chart Market Sessions</h1>
+<h1 align="center">
+  Sierra Chart Market Sessions<br>
+  <sub>See Which Markets Are Open</sub>
+</h1>
 
 <p align="center">
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="License: MIT"></a>
-  <img src="https://img.shields.io/badge/C%2B%2B-17-00599C.svg" alt="C++17">
-  <img src="https://img.shields.io/badge/Sierra%20Chart-ACSIL-1F4E79.svg" alt="Sierra Chart ACSIL">
   <a href="https://github.com/simmeringc/sierrachart-market-sessions/actions/workflows/ci.yml"><img src="https://github.com/simmeringc/sierrachart-market-sessions/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="License: MIT"></a>
+  <a href="tools/render/Makefile"><img src="https://img.shields.io/badge/C%2B%2B-17-00599C.svg" alt="C++17"></a>
 </p>
-
-<p align="center">See which markets are open, when they close and what opens next.</p>
 
 This [Sierra Chart](https://www.sierrachart.com) study adds a session tray below the price chart.
 Its three rows track stock exchanges, forex desks and CME Globex. Each market follows its own
