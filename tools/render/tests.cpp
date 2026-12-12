@@ -347,11 +347,14 @@ static void TestLookAhead()
 
     char Text[512];
     LaneStatusText(LANE_NEW_YORK, Ahead.Lanes[LANE_NEW_YORK], ClocksAt(Now), Text, sizeof(Text));
-    CHECK(std::strcmp(Text, "NY  5:59:30 left") == 0);
+    CHECK(std::strcmp(Text, "NY  closes in 5:59:30") == 0);
     LaneStatusText(LANE_TOKYO, Ahead.Lanes[LANE_TOKYO], ClocksAt(Now), Text, sizeof(Text));
     CHECK(std::strcmp(Text, "TKY  opens in 8:59:30") == 0);
     MarketsStatusText(Ahead, Defaults, Text, sizeof(Text));
-    CHECK(std::strcmp(Text, " | Open: LDN 1:29:30, NY 5:59:30 | Next: SYD in 7:59:30 | FX: LDN+NY | CME: open, break in 6:59:30") == 0);
+    CHECK(std::strcmp(Text, " | Open: LDN closes in 1:29:30, NY closes in 5:59:30 | Next: SYD in 7:59:30 | FX: LDN+NY | CME: open, break in 6:59:30") == 0);
+
+    MarketsStatusText(Ahead, Defaults, Text, sizeof(Text), true);
+    CHECK(std::strcmp(Text, " | Open: LDN, NY | Next: SYD in 7:59:30 | FX: LDN+NY | CME: open") == 0);
 
     char Small[12];
     MarketsStatusText(Ahead, Defaults, Small, sizeof(Small));
@@ -368,6 +371,49 @@ static void TestLookAhead()
     CHECK_EQ(Christmas.Lanes[LANE_CME].OpenIn, At(2026, 12, 27, 18, 0) - At(2026, 12, 24, 14, 0));
     LaneStatusText(LANE_CME, Christmas.Lanes[LANE_CME], ClocksAt(At(2026, 12, 24, 14, 0)), Text, sizeof(Text));
     CHECK(std::strcmp(Text, "CME  Christmas Eve, early close, opens in 3d 4:00:00") == 0);
+}
+
+static void TestPresentation()
+{
+    // Hong Kong and India enter January at 11:00 and 13:30 New York time.
+    const Instant Start = At(2025, 12, 31, 11, 0);
+    const Instant End = At(2027, 12, 31, 11, 0);
+    const int Offset = Hm(2, 30);
+    Settings Config;
+    auto Warning = [&](Instant Time) { return CalendarWarning(ClocksAt(Time), Config); };
+    CHECK(std::strcmp(Warning(Start - 1), " | Partial holidays: HK + India") == 0);
+    CHECK(std::strcmp(Warning(Start), " | Partial holidays: India") == 0);
+    CHECK(std::strcmp(Warning(Start + Offset - 1), " | Partial holidays: India") == 0);
+    CHECK(!*Warning(Start + Offset));
+    CHECK(!*Warning(End - 1));
+    CHECK(std::strcmp(Warning(End), " | Partial holidays: HK") == 0);
+    CHECK(std::strcmp(Warning(End + Offset - 1), " | Partial holidays: HK") == 0);
+    CHECK(std::strcmp(Warning(End + Offset), " | Partial holidays: HK + India") == 0);
+    Config.LaneEnabled[LANE_HONG_KONG] = false;
+    CHECK(!*Warning(End));
+    Config.LaneEnabled[LANE_INDIA] = false;
+    CHECK(!*Warning(Start - 1));
+    Config = Defaults;
+    Config.ShowHolidays = false;
+    CHECK(!*Warning(Start - 1));
+    CHECK_EQ(HkHolidayCode(Date(2027, 2, 8)), HK_LUNAR_NEW_YEAR);
+    CHECK_EQ(InHolidayCode(Date(2027, 10, 29)), IN_DIWALI);
+    CHECK_EQ(HkHolidayCode(Date(2025, 4, 21)), HK_EASTER_MONDAY);
+    CHECK_EQ(InHolidayCode(Date(2028, 1, 26)), IN_REPUBLIC_DAY);
+
+    CHECK_EQ(BandColor(Colors::LONDON, Colors::LONDON, false), Colors::LONDON);
+    CHECK_EQ(BandColor(Colors::LONDON, Colors::LONDON, true), 0x0072B2);
+    CHECK_EQ(BandColor(Colors::TOKYO, Colors::LONDON, true), Colors::TOKYO);
+    CHECK_EQ(BandColor(0, Colors::LONDON, true), 0);
+
+    char Text[128];
+    const Instant Lunch = At(2026, 12, 8, 21, 30);
+    for (Instant Time : {Lunch - 1, Lunch})
+    {
+        const Outlook Ahead = LookAhead(ClocksAt, Time, Defaults);
+        LaneStatusText(LANE_TOKYO, Ahead.Lanes[LANE_TOKYO], ClocksAt(Time), Text, sizeof(Text));
+        CHECK(std::strcmp(Text, Time == Lunch ? "TKY  lunch, resumes in 1:00:00" : "TKY  lunch in 0:01") == 0);
+    }
 }
 
 static void TestText()
@@ -393,6 +439,7 @@ int main()
     TestBars();
     TestSessionBoxes();
     TestLookAhead();
+    TestPresentation();
     TestText();
 
     std::printf("%d checks, %d failed\n", Checks, Failures);

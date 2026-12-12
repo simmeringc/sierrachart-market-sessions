@@ -1,8 +1,8 @@
-// Renders the study's tray and session boxes over real 5-minute bars as SVG.
+// Renders the study's tray and session boxes over 5-minute bars as SVG.
 // Every band, label and countdown comes from the session core in
 // CS-Market-Sessions.cpp. Only the drawing is done here instead of by Sierra Chart.
 //
-//   render <bars.csv> <out.svg>
+//   render <bars.csv> <out.svg> [--tray|--replay-tray]
 //
 // The CSV comes from fetch_bars.py. Chart time is New York time.
 
@@ -137,11 +137,11 @@ namespace
             m_Body << ">" << Escape(Content) << "</text>\n";
         }
 
-        void Save(const char* Path) const
+        void Save(const char* Path, int Top) const
         {
             std::ofstream File(Path);
-            File << "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"" << m_Width << "\" height=\"" << m_Height
-                 << "\" viewBox=\"0 0 " << m_Width << " " << m_Height << "\" font-family=\"Inter, DejaVu Sans, sans-serif\">\n"
+            File << "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"" << m_Width << "\" height=\"" << m_Height - Top
+                 << "\" viewBox=\"0 " << Top << " " << m_Width << " " << m_Height - Top << "\" font-family=\"Inter, DejaVu Sans, sans-serif\">\n"
                  << m_Body.str() << "</svg>\n";
         }
 
@@ -154,9 +154,11 @@ namespace
 
 int main(int ArgumentCount, char** Arguments)
 {
-    if (ArgumentCount != 3)
+    const bool Replay = ArgumentCount == 4 && std::strcmp(Arguments[3], "--replay-tray") == 0;
+    const bool Tray = Replay || (ArgumentCount == 4 && std::strcmp(Arguments[3], "--tray") == 0);
+    if (ArgumentCount != 3 && !Tray)
     {
-        std::fprintf(stderr, "usage: render <bars.csv> <out.svg>\n");
+        std::fprintf(stderr, "usage: render <bars.csv> <out.svg> [--tray|--replay-tray]\n");
         return 2;
     }
 
@@ -172,6 +174,13 @@ int main(int ArgumentCount, char** Arguments)
     Zones::ChartClocks ClocksAt;
 
     //--------------------------------------------------------------------------
+    // The synthetic close-up exercises compact mode and the optional palette.
+    auto DisplayBand = [&](int LaneIndex, Band Value)
+    {
+        const unsigned Factory = LaneBandColor(LaneIndex, Value);
+        return BandColor(Factory, Factory, Tray);
+    };
+
     // Classify every bar the way the study does
     //--------------------------------------------------------------------------
     std::vector<Snapshot> States(Count);
@@ -197,10 +206,11 @@ int main(int ArgumentCount, char** Arguments)
     //--------------------------------------------------------------------------
     // Geometry
     //--------------------------------------------------------------------------
-    const int Width = 2400;
+    const int Width = Replay ? 1360 : Tray ? 1080 : 2400;
     const int Height = 1360;
-    const double Left = 14;
-    const double Right = Width - 96;
+    const double LabelLeft = 14;
+    const double Left = Tray ? 248 : LabelLeft;
+    const double Right = Width - (Tray ? 14 : 96);
     const double PriceTop = 44;
     const double PriceBottom = 846;
     const double TrayTop = 864;
@@ -235,7 +245,7 @@ int main(int ArgumentCount, char** Arguments)
     // Price graph: session boxes and candles
     //--------------------------------------------------------------------------
     const double Step = 10.0;
-    for (double Price = std::ceil(Low / Step) * Step; Price <= High; Price += Step)
+    for (double Price = std::ceil(Low / Step) * Step; !Tray && Price <= High; Price += Step)
     {
         char Label[32];
         std::snprintf(Label, sizeof(Label), "%.2f", Price);
@@ -253,7 +263,7 @@ int main(int ArgumentCount, char** Arguments)
             continue;
 
         const double X = BarX(Index) - Spacing / 2;
-        if (X < 30)
+        if (X < 30 || (Tray && X < Left + 20))
             continue;
 
         static const char* const WEEKDAYS[7] = { "Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat" };
@@ -267,17 +277,17 @@ int main(int ArgumentCount, char** Arguments)
 
     // Session boxes, as the study draws them on the price graph: sessions
     // before closure marks, ended by a gap across a closed session
-    for (int Hub = LANE_SYDNEY; Hub <= LANE_NEW_YORK; ++Hub)
+    for (int Hub = LANE_SYDNEY; !Tray && Hub <= LANE_NEW_YORK; ++Hub)
     {
         int Start = -1;
         double BoxHigh = 0, BoxLow = 0;
         auto DrawBox = [&](int End, bool Live)
         {
             const double X1 = BarX(Start), X2 = BarX(End);
-            const unsigned Color = LaneBandColor(Hub, BAND_OPEN);
+            const unsigned Color = DisplayBand(Hub, BAND_OPEN);
             Out.Rect(X1, PriceY(BoxHigh), X2 - X1, PriceY(BoxLow) - PriceY(BoxHigh), Color, 0.12, Color, 0.75);
             Out.Text(X1 + 2, PriceY(BoxHigh) - 9, std::string(LaneShortName(Hub)) + (Live ? " live" : ""),
-                LaneTextColor(Hub), 13, true);
+                LaneTextColor(Hub, Tray), 13, true);
             Start = -1;
         };
 
@@ -303,7 +313,7 @@ int main(int ArgumentCount, char** Arguments)
             DrawBox(Count - 1, true);
     }
 
-    for (int Index = 0; Index < Count; ++Index)
+    for (int Index = 0; !Tray && Index < Count; ++Index)
     {
         const Bar& Item = Bars[Index];
         const bool Up = Item.Close >= Item.Open;
@@ -315,7 +325,8 @@ int main(int ArgumentCount, char** Arguments)
         Out.Rect(X - Spacing * 0.32, Top, Spacing * 0.64, Bottom - Top < 1 ? 1 : Bottom - Top, Color);
     }
 
-    Out.Text(Left + 4, 20, "ES  5 min  CME", 0xD1D5DB, 15, true);
+    if (!Tray)
+        Out.Text(Left + 4, 20, "ES  5 min  CME", 0xD1D5DB, 15, true);
 
     //--------------------------------------------------------------------------
     // Tray: bands, band labels, lane labels and the status line
@@ -340,7 +351,7 @@ int main(int ArgumentCount, char** Arguments)
     {
         if (Lanes.LaneVisible[LaneIndex])
             FillRuns([&](int Index) { return States[Index].Lanes[LaneIndex]; }, TrayY(Lanes.LaneTop[LaneIndex]),
-                TrayY(Lanes.LaneBottom[LaneIndex]), [&](Band Value) { return LaneBandColor(LaneIndex, Value); });
+                TrayY(Lanes.LaneBottom[LaneIndex]), [&](Band Value) { return DisplayBand(LaneIndex, Value); });
     }
     for (int RowIndex = 0; RowIndex < ROW_COUNT; ++RowIndex)
     {
@@ -351,7 +362,16 @@ int main(int ArgumentCount, char** Arguments)
     }
 
     // Band labels, with the study's room checks
-    const int Reserved = static_cast<int>(190 / Spacing) + 1;
+    char Status[LANE_COUNT][128];
+    int LabelWidth = 0;
+    for (int LaneIndex = 0; LaneIndex < LANE_COUNT; ++LaneIndex)
+    {
+        LaneStatusText(LaneIndex, Ahead.Lanes[LaneIndex], NowClocks, Status[LaneIndex], sizeof(Status[LaneIndex]));
+        const int Pixels = static_cast<int>(std::strlen(Status[LaneIndex])) * 8 + 12;
+        if (Pixels > LabelWidth)
+            LabelWidth = Pixels;
+    }
+    const int Reserved = Tray ? 0 : static_cast<int>(LabelWidth / Spacing) + 1;
     for (int LaneIndex = 0; LaneIndex < LANE_COUNT; ++LaneIndex)
     {
         if (!Lanes.LaneVisible[LaneIndex])
@@ -371,7 +391,7 @@ int main(int ArgumentCount, char** Arguments)
 
             if (!Word.empty() && (End - Start + 1) * Spacing >= Word.size() * 7 + 10)
                 Out.Text(BarX((Start + End) / 2), TrayY((Lanes.LaneTop[LaneIndex] + Lanes.LaneBottom[LaneIndex]) / 2),
-                    Word, Value == BAND_HOLIDAY ? Colors::HOLIDAY_TEXT : Colors::MUTED_TEXT, 11, false, "middle");
+                    Word, BandTextColor(Value, Tray), 11, false, "middle");
             Start = End + 1;
         }
     }
@@ -381,32 +401,34 @@ int main(int ArgumentCount, char** Arguments)
         if (!Lanes.LaneVisible[LaneIndex])
             continue;
 
-        char Status[128];
-        LaneStatusText(LaneIndex, Ahead.Lanes[LaneIndex], NowClocks, Status, sizeof(Status));
         const Band Value = Ahead.Lanes[LaneIndex].Now;
-        const unsigned Color = Value == BAND_OPEN ? LaneTextColor(LaneIndex)
+        const unsigned Color = Value == BAND_OPEN ? LaneTextColor(LaneIndex, Tray)
             : Value == BAND_HOLIDAY ? Colors::HOLIDAY_TEXT : Colors::MUTED_TEXT;
         const double Y = TrayY((Lanes.LaneTop[LaneIndex] + Lanes.LaneBottom[LaneIndex]) / 2);
-        Out.Rect(Left, Y - 9, std::strlen(Status) * 8.3 + 10, 18, Background);
-        Out.Text(Left + 5, Y, Status, Color, 13, true);
+        Out.Rect(LabelLeft, Y - 9, std::strlen(Status[LaneIndex]) * 8.3 + 10, 18, Background);
+        Out.Text(LabelLeft + 5, Y, Status[LaneIndex], Color, 13, true);
     }
 
     // The region name the study writes: clock, markets and the bar countdown
     const LocalTime NowTime = ToLocalTime(Now);
     const int Hour = NowTime.Seconds / 3600, Minute = NowTime.Seconds % 3600 / 60, Second = NowTime.Seconds % 60;
-    char Clock[64];
-    std::snprintf(Clock, sizeof(Clock), "Market Sessions | %02d:%02d:%02d ET (%d:%02d:%02d %s)", Hour, Minute, Second,
-        Hour % 12 == 0 ? 12 : Hour % 12, Minute, Second, Hour < 12 ? "AM" : "PM");
+    char Title[96], Clock[64];
+    StatusTitle(NowClocks, Config, Replay, Title, sizeof(Title));
+    if (Tray)
+        std::snprintf(Clock, sizeof(Clock), " | %02d:%02d:%02d ET", Hour, Minute, Second);
+    else
+        std::snprintf(Clock, sizeof(Clock), " | %02d:%02d:%02d ET (%d:%02d:%02d %s)", Hour, Minute, Second,
+            Hour % 12 == 0 ? 12 : Hour % 12, Minute, Second, Hour < 12 ? "AM" : "PM");
     char Markets[512];
-    MarketsStatusText(Ahead, Config, Markets, sizeof(Markets));
+    MarketsStatusText(Ahead, Config, Markets, sizeof(Markets), Tray);
     char Countdown[32];
     FormatDuration(static_cast<int>(Bars.back().Start + BAR_SECONDS - Now), Countdown, sizeof(Countdown));
-    Out.Text(Left + 4, TrayTop + 6, std::string(Clock) + Markets + " | Bar: " + Countdown, 0xE5E7EB, 15, true);
+    Out.Text(LabelLeft + 4, TrayTop + 6, std::string(Title) + Clock + Markets + " | Bar: " + Countdown, 0xE5E7EB, Tray ? 13 : 15, true);
 
-    Out.Text(Right + 88, Height - 14, "Rendered from the study's session logic on real ES 5-minute bars",
-        0x5B6472, 12, false, "end");
+    Out.Text(Width - 8, Height - 14, Tray ? "Synthetic 5-minute bars  /  ET"
+        : "Rendered from the study's session logic on real ES 5-minute bars", Tray ? AxisText : 0x5B6472, 12, false, "end");
 
-    Out.Save(Arguments[2]);
+    Out.Save(Arguments[2], Tray ? 854 : 0);
     std::printf("%d bars rendered to %s\n", Count, Arguments[2]);
     return 0;
 }

@@ -334,13 +334,22 @@ namespace MarketSessions
         HK_LUNAR_NEW_YEARS_EVE = EARLY_CLOSE, HK_CHRISTMAS_EVE, HK_NEW_YEARS_EVE
     };
 
+    // Both exchanges have explicit tables for these two years only.
+    constexpr int FIRST_TABLE_YEAR = 2026;
+    constexpr int LAST_TABLE_YEAR = 2027;
+
+    inline bool HasHolidayTable(int Year)
+    {
+        return Year == FIRST_TABLE_YEAR || Year == LAST_TABLE_YEAR;
+    }
+
     inline int HkHolidayCode(const LocalTime& T)
     {
         const int M = T.Month, D = T.Day, W = T.Weekday, MD = M * 100 + D;
         if (W == 0 || W == 6)
             return 0;
 
-        if (T.Year == 2026)
+        if (T.Year == FIRST_TABLE_YEAR)
         {
             switch (MD)
             {
@@ -363,7 +372,7 @@ namespace MarketSessions
             return 0;
         }
 
-        if (T.Year == 2027)
+        if (T.Year == LAST_TABLE_YEAR)
         {
             switch (MD)
             {
@@ -431,7 +440,7 @@ namespace MarketSessions
         if (W == 0 || W == 6)
             return 0;
 
-        if (T.Year == 2026)
+        if (T.Year == FIRST_TABLE_YEAR)
         {
             switch (MD)
             {
@@ -454,7 +463,7 @@ namespace MarketSessions
             return 0;
         }
 
-        if (T.Year == 2027)
+        if (T.Year == LAST_TABLE_YEAR)
         {
             switch (MD)
             {
@@ -1187,9 +1196,38 @@ namespace MarketSessions
         const unsigned HOLIDAY_TEXT = 0xE9D5FF;
     }
 
-    // Label colors, brighter than the bands they name
-    inline unsigned LaneTextColor(int LaneIndex)
+    // Map only factory colors. A per-bar override leaves saved subgraphs intact.
+    inline unsigned BandColor(unsigned Current, unsigned Factory, bool Accessible)
     {
+        if (!Accessible || Current != Factory)
+            return Current;
+        switch (Factory)
+        {
+        case Colors::SYDNEY: return 0xE69F00;
+        case Colors::TOKYO: return 0x56B4E9;
+        case Colors::HONG_KONG: return 0xCC79A7;
+        case Colors::INDIA: return 0xF0E442;
+        case Colors::LONDON: return 0x0072B2;
+        case Colors::NEW_YORK: return 0x009E73;
+        case Colors::CME: return 0xD55E00;
+        case Colors::EXTENDED: return 0x164654;
+        default: return Current;
+        }
+    }
+
+    inline unsigned BandTextColor(Band Value, bool Accessible)
+    {
+        if (Value == BAND_HOLIDAY)
+            return Colors::HOLIDAY_TEXT;
+        return Accessible ? 0xF1F5F9 : Colors::MUTED_TEXT;
+    }
+
+    // Label colors, brighter than the bands they name
+    inline unsigned LaneTextColor(int LaneIndex, bool Accessible = false)
+    {
+        if (Accessible)
+            return 0xF1F5F9;
+
         static const unsigned TEXT[LANE_COUNT] =
         {
             0xEAB308, 0x22D3EE, 0xFB7185, 0xFB923C, 0x60A5FA, 0x34D399,
@@ -1322,16 +1360,46 @@ namespace MarketSessions
         }
     }
 
-    // "LDN  1:17:53 left", "TKY  opens in 8:17:53", "NY  Thanksgiving, opens in 1d 2:10:00"
+    // Use exchange dates at the same instant as the countdowns, including replay.
+    inline const char* CalendarWarning(const Clocks& Now, const Settings& Config)
+    {
+        if (!Config.ShowHolidays)
+            return "";
+        const bool HK = Config.LaneEnabled[LANE_HONG_KONG] && !HasHolidayTable(Now.HongKong.Year);
+        const bool India = Config.LaneEnabled[LANE_INDIA] && !HasHolidayTable(Now.India.Year);
+        if (HK && India)
+            return " | Partial holidays: HK + India";
+        if (HK)
+            return " | Partial holidays: HK";
+        return India ? " | Partial holidays: India" : "";
+    }
+
+    inline void StatusTitle(const Clocks& Now, const Settings& Config, bool Replay, char* Buffer, int Size)
+    {
+        TextBuilder Title(Buffer, Size);
+        Title.Add("Market Sessions").Add(Replay ? " [REPLAY]" : "").Add(CalendarWarning(Now, Config));
+    }
+
+    inline const char* ChangeLabel(Band Next)
+    {
+        if (Next == BAND_LUNCH)
+            return "lunch in ";
+        if (Next == BAND_BREAK)
+            return "break in ";
+        return "closes in ";
+    }
+
     inline void LaneStatusText(int LaneIndex, const LaneOutlook& Lane, const Clocks& Now, char* Buffer, int Size)
     {
         TextBuilder Text(Buffer, Size);
+        if (RowOfLane(LaneIndex) == ROW_FOREX)
+            Text.Add("FX ");
         Text.Add(LaneShortName(LaneIndex)).Add("  ");
 
         if (Lane.Now == BAND_OPEN)
         {
             if (Lane.ChangeIn >= 0)
-                Text.AddDuration(Lane.ChangeIn).Add(" left");
+                Text.Add(ChangeLabel(Lane.Next)).AddDuration(Lane.ChangeIn);
             else
                 Text.Add("open");
             return;
@@ -1349,13 +1417,13 @@ namespace MarketSessions
         }
 
         if (Lane.OpenIn >= 0)
-            Text.Add("opens in ").AddDuration(Lane.OpenIn);
+            Text.Add(Lane.Now == BAND_LUNCH || Lane.Now == BAND_BREAK ? "resumes in " : "opens in ").AddDuration(Lane.OpenIn);
         else
             Text.Add("closed");
     }
 
-    // " | Open: LDN 1:17:53, NY 5:17:53 | Next: TKY in 8:17:53 | FX: LDN+NY | CME: open, break in 6:17:53"
-    inline void MarketsStatusText(const Outlook& Ahead, const Settings& Config, char* Buffer, int Size)
+    // Compact mode keeps the next opening and leaves individual close times in the lanes.
+    inline void MarketsStatusText(const Outlook& Ahead, const Settings& Config, char* Buffer, int Size, bool Compact = false)
     {
         TextBuilder Text(Buffer, Size);
 
@@ -1365,7 +1433,7 @@ namespace MarketSessions
 
         if (AnyStocks)
         {
-            char Open[160];
+            char Open[256];
             TextBuilder OpenText(Open, sizeof(Open));
             int NextLane = -1;
             for (int LaneIndex = LANE_SYDNEY; LaneIndex <= LANE_NEW_YORK; ++LaneIndex)
@@ -1377,8 +1445,8 @@ namespace MarketSessions
                 if (Lane.Now == BAND_OPEN)
                 {
                     OpenText.Add(OpenText.Empty() ? "" : ", ").Add(LaneShortName(LaneIndex));
-                    if (Lane.ChangeIn >= 0)
-                        OpenText.Add(" ").AddDuration(Lane.ChangeIn);
+                    if (!Compact && Lane.ChangeIn >= 0)
+                        OpenText.Add(" ").Add(ChangeLabel(Lane.Next)).AddDuration(Lane.ChangeIn);
                 }
                 else if (Lane.OpenIn > 0 && (NextLane < 0 || Lane.OpenIn < Ahead.Lanes[NextLane].OpenIn))
                     NextLane = LaneIndex;
@@ -1408,13 +1476,13 @@ namespace MarketSessions
             if (Cme.Now == BAND_OPEN)
             {
                 Text.Add("open");
-                if (Cme.ChangeIn >= 0)
+                if (!Compact && Cme.ChangeIn >= 0)
                     Text.Add(Cme.Next == BAND_BREAK ? ", break in " : ", closes in ").AddDuration(Cme.ChangeIn);
             }
             else
             {
                 Text.Add(Cme.Now == BAND_BREAK ? "break" : "closed");
-                if (Cme.OpenIn > 0)
+                if (!Compact && Cme.OpenIn > 0)
                     Text.Add(", opens in ").AddDuration(Cme.OpenIn);
             }
         }
@@ -1752,6 +1820,8 @@ SCSFExport scsf_MarketSessions(SCStudyInterfaceRef sc)
     const int SESSION_BOX_ARRAY = ROW_COUNT;
 
     SCInputRef Input_OpenAlert = sc.Input[65];
+    SCInputRef Input_Compact = sc.Input[66];
+    SCInputRef Input_Accessible = sc.Input[67];
 
     // Inputs 11-21 switch each lane on or off, in lane order
     const int LANE_INPUT_BASE = 11;
@@ -1829,6 +1899,13 @@ SCSFExport scsf_MarketSessions(SCStudyInterfaceRef sc)
         Input_ShowForex.SetYesNo(true);
         Input_ShowCme.Name = "Show CME Row";
         Input_ShowCme.SetYesNo(true);
+
+        Input_Compact.Name = "Compact Status Line";
+        Input_Compact.SetYesNo(false);
+        Input_Compact.SetDescription("Keep the 24-hour clock and next opening. See lanes for close and break times.");
+        Input_Accessible.Name = "Colorblind-Friendly Palette";
+        Input_Accessible.SetYesNo(false);
+        Input_Accessible.SetDescription("Recolor default bands and boxes only. Custom subgraph colors take priority.");
 
         Input_ShowLaneLabels.Name = "Show Lane Labels";
         Input_ShowLaneLabels.SetYesNo(true);
@@ -2028,10 +2105,22 @@ SCSFExport scsf_MarketSessions(SCStudyInterfaceRef sc)
         return State;
     };
 
+    const bool Accessible = Input_Accessible.GetYesNo() != 0;
+    auto DisplayColor = [&](int SubgraphIndex) -> COLORREF
+    {
+        const COLORREF Primary = sc.Subgraph[SubgraphIndex].PrimaryColor;
+        const COLORREF Factory = PAIR_STYLES[SubgraphIndex / 2].Color;
+        // Swapping red and blue converts in either direction between RGB and COLORREF.
+        return ToColorRef(BandColor(ToColorRef(Primary), ToColorRef(Factory), Accessible));
+    };
+
     auto DrawBar = [&](int Index, const Snapshot& State)
     {
         for (int SubgraphIndex = 0; SubgraphIndex < PAIR_COUNT * 2; ++SubgraphIndex)
+        {
             sc.Subgraph[SubgraphIndex][Index] = 0.0f;
+            sc.Subgraph[SubgraphIndex].DataColor[Index] = Accessible ? DisplayColor(SubgraphIndex) : 0;
+        }
 
         for (int LaneIndex = 0; LaneIndex < LANE_COUNT; ++LaneIndex)
         {
@@ -2141,7 +2230,7 @@ SCSFExport scsf_MarketSessions(SCStudyInterfaceRef sc)
                 return;
 
             const int LineBase = BoxBase + Hub * 9000 + (sc.BaseDateTimeIn[StartIndex].GetDate() % 3000) * 3;
-            const COLORREF Color = sc.Subgraph[PairForLane(Hub, BAND_OPEN) * 2].PrimaryColor;
+            const COLORREF Color = DisplayColor(PairForLane(Hub, BAND_OPEN) * 2);
 
             s_UseTool Box;
             Box.Clear();
@@ -2173,7 +2262,7 @@ SCSFExport scsf_MarketSessions(SCStudyInterfaceRef sc)
                 Label.BeginIndex = StartIndex;
                 Label.BeginValue = static_cast<float>(High);
                 Label.Text = Live ? SCString(LaneShortName(Hub)) + " live" : SCString(LaneShortName(Hub));
-                Label.Color = ToColorRef(LaneTextColor(Hub));
+                Label.Color = ToColorRef(LaneTextColor(Hub, Accessible));
                 Label.FontSize = 8;
                 Label.FontBold = 1;
                 Label.TextAlignment = DT_LEFT | DT_BOTTOM;
@@ -2192,7 +2281,7 @@ SCSFExport scsf_MarketSessions(SCStudyInterfaceRef sc)
                 Line.BeginIndex = StartIndex;
                 Line.EndIndex = EndIndex;
                 Line.BeginValue = Line.EndValue = static_cast<float>((High + Low) / 2.0);
-                Line.Color = ToColorRef(LaneTextColor(Hub));
+                Line.Color = ToColorRef(LaneTextColor(Hub, Accessible));
                 Line.LineWidth = 1;
                 Line.LineStyle = LINESTYLE_DOT;
                 sc.UseTool(Line);
@@ -2286,9 +2375,10 @@ SCSFExport scsf_MarketSessions(SCStudyInterfaceRef sc)
     //--------------------------------------------------------------------------
     // Status line in the region name
     //--------------------------------------------------------------------------
-    SCString Header = "Market Sessions";
-    if (sc.IsReplayRunning())
-        Header += " [REPLAY]";
+    const bool Compact = Input_Compact.GetYesNo() != 0;
+    char Title[96];
+    StatusTitle(NowClocks, Config, sc.IsReplayRunning(), Title, sizeof(Title));
+    SCString Header = Title;
 
     if (Input_ShowClock.GetYesNo())
     {
@@ -2303,13 +2393,19 @@ SCSFExport scsf_MarketSessions(SCStudyInterfaceRef sc)
             Label = ChartZoneIndex >= 0 ? KNOWN_ZONES[ChartZoneIndex].Label : "";
 
         SCString Clock;
-        Clock.Format(" | %02d:%02d:%02d%s%s (%d:%02d:%02d %s)", Hour, Minute, Second,
-            Label.GetLength() > 0 ? " " : "", Label.GetChars(), Hour12, Minute, Second, Hour < 12 ? "AM" : "PM");
+        Clock.Format(" | %02d:%02d:%02d%s%s", Hour, Minute, Second,
+            Label.GetLength() > 0 ? " " : "", Label.GetChars());
+        if (!Compact)
+        {
+            SCString Alternate;
+            Alternate.Format(" (%d:%02d:%02d %s)", Hour12, Minute, Second, Hour < 12 ? "AM" : "PM");
+            Clock += Alternate;
+        }
         Header += Clock;
     }
 
     char Markets[512];
-    MarketsStatusText(Ahead, Config, Markets, sizeof(Markets));
+    MarketsStatusText(Ahead, Config, Markets, sizeof(Markets), Compact);
     Header += Markets;
 
     if (Input_ShowBarCountdown.GetYesNo() && SecondsPerBar > 0)
@@ -2368,6 +2464,7 @@ SCSFExport scsf_MarketSessions(SCStudyInterfaceRef sc)
     const int FirstVisible = sc.IndexOfFirstVisibleBar;
     const int LastVisible = sc.IndexOfLastVisibleBar < sc.ArraySize ? sc.IndexOfLastVisibleBar : sc.ArraySize - 1;
 
+    int LabelWidth = 0;
     for (int LaneIndex = 0; LaneIndex < LANE_COUNT; ++LaneIndex)
     {
         if (!Input_ShowLaneLabels.GetYesNo() || !Lanes.LaneVisible[LaneIndex])
@@ -2377,9 +2474,13 @@ SCSFExport scsf_MarketSessions(SCStudyInterfaceRef sc)
         }
 
         const LaneOutlook& Lane = Ahead.Lanes[LaneIndex];
+        const SCString Status = LaneStatus(LaneIndex, Lane, NowClocks);
+        const int Width = Status.GetLength() * 8 + 12;
+        if (Width > LabelWidth)
+            LabelWidth = Width;
         PlaceText(LaneLabelBase + LaneIndex, FirstVisible,
-            (Lanes.LaneTop[LaneIndex] + Lanes.LaneBottom[LaneIndex]) / 2.0f, LaneStatus(LaneIndex, Lane, NowClocks),
-            Lane.Now == BAND_OPEN ? ToColorRef(LaneTextColor(LaneIndex))
+            (Lanes.LaneTop[LaneIndex] + Lanes.LaneBottom[LaneIndex]) / 2.0f, Status,
+            Lane.Now == BAND_OPEN ? ToColorRef(LaneTextColor(LaneIndex, Accessible))
             : Lane.Now == BAND_HOLIDAY ? HOLIDAY_TEXT_COLOR : MUTED_TEXT_COLOR, 8, true, DT_LEFT | DT_VCENTER, true);
     }
 
@@ -2389,7 +2490,7 @@ SCSFExport scsf_MarketSessions(SCStudyInterfaceRef sc)
     if (Input_ShowBandLabels.GetYesNo() && LastVisible > FirstVisible)
     {
         const int Spacing = sc.ChartBarSpacing > 0 ? sc.ChartBarSpacing : 1;
-        const int Reserved = Input_ShowLaneLabels.GetYesNo() ? 190 / Spacing + 1 : 0;
+        const int Reserved = Input_ShowLaneLabels.GetYesNo() ? LabelWidth / Spacing + 1 : 0;
         const int From = FirstVisible + Reserved;
 
         auto StoredBand = [&](int Unit, int Index) -> Band
@@ -2427,7 +2528,7 @@ SCSFExport scsf_MarketSessions(SCStudyInterfaceRef sc)
                 if (Word[0] != '\0' && Width >= static_cast<int>(strlen(Word)) * 7 + 10)
                 {
                     PlaceText(BandLabelBase + Placed, Center, Middle, Word,
-                        Value == BAND_HOLIDAY ? HOLIDAY_TEXT_COLOR : MUTED_TEXT_COLOR, 7, false, DT_CENTER | DT_VCENTER);
+                        ToColorRef(BandTextColor(Value, Accessible)), 7, false, DT_CENTER | DT_VCENTER);
                     ++Placed;
                 }
 

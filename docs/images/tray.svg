@@ -1,0 +1,54 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="506" viewBox="0 854 1080 506" font-family="Inter, DejaVu Sans, sans-serif">
+<rect x="0" y="0" width="1080" height="1360" fill="#0A0C10"/>
+<rect x="0" y="855" width="1080" height="1" fill="#232A38"/>
+<text x="397.482" y="1318" fill="#8A94A6" font-size="13" text-anchor="middle" dominant-baseline="middle">21:00</text>
+<text x="546.964" y="1318" fill="#D1D5DB" font-size="13" text-anchor="middle" dominant-baseline="middle" font-weight="600">Wed 9</text>
+<text x="696.447" y="1318" fill="#8A94A6" font-size="13" text-anchor="middle" dominant-baseline="middle">03:00</text>
+<text x="845.929" y="1318" fill="#8A94A6" font-size="13" text-anchor="middle" dominant-baseline="middle">06:00</text>
+<text x="995.411" y="1318" fill="#8A94A6" font-size="13" text-anchor="middle" dominant-baseline="middle">09:00</text>
+<rect x="248" y="904.003" width="298.964" height="28.0055" fill="#E69F00"/>
+<rect x="297.827" y="937.049" width="124.569" height="28.0055" fill="#56B4E9"/>
+<rect x="422.396" y="937.049" width="49.8274" height="28.0055" fill="#445062"/>
+<rect x="472.223" y="937.049" width="149.482" height="28.0055" fill="#56B4E9"/>
+<rect x="372.569" y="970.096" width="124.569" height="28.0055" fill="#CC79A7"/>
+<rect x="497.137" y="970.096" width="49.8274" height="28.0055" fill="#445062"/>
+<rect x="546.964" y="970.096" width="149.482" height="28.0055" fill="#CC79A7"/>
+<rect x="484.68" y="1003.14" width="311.421" height="28.0055" fill="#F0E442"/>
+<rect x="696.447" y="1036.19" width="352.944" height="28.0055" fill="#0072B2"/>
+<rect x="248" y="1069.24" width="99.6548" height="28.0054" fill="#164654"/>
+<rect x="746.274" y="1069.24" width="274.051" height="28.0054" fill="#164654"/>
+<rect x="1020.32" y="1069.24" width="29.066" height="28.0054" fill="#009E73"/>
+<rect x="248" y="1116.84" width="348.792" height="28.0055" fill="#E69F00"/>
+<rect x="297.827" y="1149.89" width="448.447" height="28.0055" fill="#56B4E9"/>
+<rect x="696.447" y="1182.94" width="352.944" height="28.0055" fill="#0072B2"/>
+<rect x="945.584" y="1215.98" width="103.807" height="28.0055" fill="#009E73"/>
+<rect x="248" y="1263.59" width="801.391" height="28.0055" fill="#D55E00"/>
+<text x="445.234" y="951.052" fill="#F1F5F9" font-size="11" text-anchor="middle" dominant-baseline="middle">LUNCH</text>
+<text x="519.975" y="984.098" fill="#F1F5F9" font-size="11" text-anchor="middle" dominant-baseline="middle">LUNCH</text>
+<text x="295.751" y="1083.24" fill="#F1F5F9" font-size="11" text-anchor="middle" dominant-baseline="middle">POST</text>
+<text x="881.223" y="1083.24" fill="#F1F5F9" font-size="11" text-anchor="middle" dominant-baseline="middle">PRE</text>
+<rect x="14" y="909.005" width="184.3" height="18" fill="#0A0C10"/>
+<text x="19" y="918.005" fill="#A0AEC0" font-size="13" text-anchor="start" dominant-baseline="middle" font-weight="600">SYD  opens in 7:57:07</text>
+<rect x="14" y="942.052" width="184.3" height="18" fill="#0A0C10"/>
+<text x="19" y="951.052" fill="#A0AEC0" font-size="13" text-anchor="start" dominant-baseline="middle" font-weight="600">TKY  opens in 8:57:07</text>
+<rect x="14" y="975.098" width="184.3" height="18" fill="#0A0C10"/>
+<text x="19" y="984.098" fill="#A0AEC0" font-size="13" text-anchor="start" dominant-baseline="middle" font-weight="600">HK  opens in 10:27:07</text>
+<rect x="14" y="1008.14" width="192.6" height="18" fill="#0A0C10"/>
+<text x="19" y="1017.14" fill="#A0AEC0" font-size="13" text-anchor="start" dominant-baseline="middle" font-weight="600">IND  opens in 12:42:07</text>
+<rect x="14" y="1041.19" width="192.6" height="18" fill="#0A0C10"/>
+<text x="19" y="1050.19" fill="#F1F5F9" font-size="13" text-anchor="start" dominant-baseline="middle" font-weight="600">LDN  closes in 1:27:07</text>
+<rect x="14" y="1074.24" width="184.3" height="18" fill="#0A0C10"/>
+<text x="19" y="1083.24" fill="#F1F5F9" font-size="13" text-anchor="start" dominant-baseline="middle" font-weight="600">NY  closes in 5:57:07</text>
+<rect x="14" y="1121.85" width="209.2" height="18" fill="#0A0C10"/>
+<text x="19" y="1130.85" fill="#A0AEC0" font-size="13" text-anchor="start" dominant-baseline="middle" font-weight="600">FX SYD  opens in 5:57:07</text>
+<rect x="14" y="1154.89" width="209.2" height="18" fill="#0A0C10"/>
+<text x="19" y="1163.89" fill="#A0AEC0" font-size="13" text-anchor="start" dominant-baseline="middle" font-weight="600">FX TKY  opens in 8:57:07</text>
+<rect x="14" y="1187.94" width="217.5" height="18" fill="#0A0C10"/>
+<text x="19" y="1196.94" fill="#F1F5F9" font-size="13" text-anchor="start" dominant-baseline="middle" font-weight="600">FX LDN  closes in 1:57:07</text>
+<rect x="14" y="1220.99" width="209.2" height="18" fill="#0A0C10"/>
+<text x="19" y="1229.99" fill="#F1F5F9" font-size="13" text-anchor="start" dominant-baseline="middle" font-weight="600">FX NY  closes in 6:57:07</text>
+<rect x="14" y="1268.6" width="184.3" height="18" fill="#0A0C10"/>
+<text x="19" y="1277.6" fill="#F1F5F9" font-size="13" text-anchor="start" dominant-baseline="middle" font-weight="600">CME  break in 6:57:07</text>
+<text x="18" y="870" fill="#E5E7EB" font-size="13" text-anchor="start" dominant-baseline="middle" font-weight="600">Market Sessions | 10:02:53 ET | Open: LDN, NY | Next: SYD in 7:57:07 | FX: LDN+NY | CME: open | Bar: 2:07</text>
+<text x="1072" y="1346" fill="#8A94A6" font-size="12" text-anchor="end" dominant-baseline="middle">Synthetic 5-minute bars  /  ET</text>
+</svg>

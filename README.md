@@ -11,6 +11,8 @@
 
 Sierra Chart Market Sessions is a custom study for [Sierra Chart](https://www.sierrachart.com). It lays a tray under the price graph with three rows. Stocks shows Sydney, Tokyo, Hong Kong, India, London and New York. Forex shows the four interbank desks. CME shows Globex, its daily break and its weekends. Each market keeps its own hours, holidays and clock changes, and the tray counts down to whatever happens next.
 
+The study builds from one C++17 file. The [offline tests and SVG renderer](#testing) use the same session logic, so you can check a calendar change and see its effect without Sierra Chart or a data feed.
+
 <a href="docs/images/screenshot.png"><img src="docs/images/screenshot.png" alt="Session boxes over ES 5-minute candles, with the stocks, forex and CME rows below and a status line reading Open: LDN, Next: NY, CME: open"></a>
 
 <p align="center"><sub>Rendered from the study's session logic on real ES 5-minute bars by <a href="tools/render">tools/render</a>.</sub></p>
@@ -37,7 +39,7 @@ Sierra Chart Market Sessions is a custom study for [Sierra Chart](https://www.si
 
 **Live status line:** The region name shows the clock, which exchanges are open and for how long, what opens next, the active forex desks, Globex, and a countdown to the bar close.
 
-**Lane labels:** Each lane is named at the left edge with its own countdown, such as `TKY  opens in 12:12:07` or `LDN  4:42:07 left`.
+**Lane labels:** Each countdown names its next event, such as `TKY  lunch in 0:01`, `LDN  closes in 1:27:07` or `CME  break in 6:57:07`. The `FX` prefix distinguishes a forex desk from its local stock exchange.
 
 **Session boxes:** Each exchange's high and low, or open and close, boxed on the price graph, with an optional midline. The box for a session still in progress is labeled `live`.
 
@@ -58,14 +60,24 @@ Sierra Chart runs on Windows. Its Remote Build compiles the study with GCC on Si
 The tray opens in its own region below the price graph, and its name becomes the status line:
 
 ```text
-Market Sessions | 06:47:53 ET (6:47:53 AM) | Open: LDN 4:42:07 | Next: NY in 2:42:07 | FX: LDN | CME: open, break in 10:12:07 | Bar: 2:07
+Market Sessions | 06:47:53 ET (6:47:53 AM) | Open: LDN closes in 4:42:07 | Next: NY in 2:42:07 | FX: LDN | CME: open, break in 10:12:07 | Bar: 2:07
 ```
 
-During bar replay the line starts with `Market Sessions [REPLAY]`.
+Turn on **Compact Status Line** to keep the 24-hour clock, open markets, next opening, forex desks, CME state and bar timer. Individual close and break countdowns stay in the lanes.
+
+<a href="docs/images/tray.svg"><img src="docs/images/tray.svg" alt="Compact tray at 10:02:53 ET with London and New York trading, both forex desks open and Sydney next"></a>
+
+<p align="center"><sub>Tray close-up rendered from synthetic five-minute bars with both optional settings on. Labels sit in a separate column for readability.</sub></p>
+
+**Concurrent markets.** At 10:02:53 ET on December 9, 2026, `Open: LDN, NY` means both stock exchanges are trading. London closes in 1:27:07. Its forex desk stays open another 30 minutes.
+
+**Holiday.** At 14:00 ET on December 24, 2026, the CME lane reads `CME  Christmas Eve, early close, opens in 3d 4:00:00`. The countdown includes the weekend.
+
+**Replay.** Replay January 5, 2028 with the default lanes and the line starts with `Market Sessions [REPLAY] | Partial holidays: HK + India`. The warning and countdowns follow replay time. [Holiday coverage](#limitations) depends on each exchange’s local year.
 
 The clock shows chart time. **Clock Time Zone Label** set to `Auto` names the chart's zone when it is a common one, such as ET, CT, UTC or JST. Type any other label to show it instead.
 
-Band colors are the study's subgraph colors, so they can be changed in **Subgraphs** like any other study. Turn on **Session Open Alert** by picking a sound for it.
+Band colors are the study's subgraph colors, so they can be changed in **Subgraphs** like any other study. **Colorblind-Friendly Palette** changes default bands and their session boxes and uses brighter text. Custom subgraph colors take priority. Switching it off restores the standard display. Turn on **Session Open Alert** by picking a sound for it.
 
 ## Settings
 
@@ -75,6 +87,8 @@ Band colors are the study's subgraph colors, so they can be changed in **Subgrap
 | Show Lane Labels, Show Band Labels | Yes |
 | Show Clock, Show Bar Countdown | Yes |
 | Clock Time Zone Label | Auto |
+| Compact Status Line | No |
+| Colorblind-Friendly Palette | No |
 | Show Weekends, Show Holidays and Early Closes | Yes |
 | Show US Pre and Post Market, Show Tokyo and Hong Kong Lunch | Yes |
 | Show Session Boxes on Price Graph | Yes |
@@ -118,7 +132,9 @@ Every lane and every box can be turned off on its own. The hours, each in its ma
 make -C tools/render test
 ```
 
-The same folder holds the renderer behind the image above. It draws the tray, labels, status line and session boxes the study would produce over real bars:
+The test target also uses Python 3 (standard library only) to generate synthetic bars in the ignored `tools/render/build/` folder. It compares SVG geometry, colors and text against `docs/images/tray.svg` and checks the replay warning in `build/replay.svg`. Review `build/tray.svg` before updating the reference after an intentional change. These checks run offline and omit the Sierra Chart interface and native drawing calls.
+
+The same folder holds the renderer behind the full chart above. It draws the tray, labels, status line and session boxes the study would produce over real bars:
 
 ```sh
 cd tools/render
@@ -130,7 +146,9 @@ Bars come from Yahoo Finance, which keeps about 60 days of 5-minute history, and
 
 ## Limitations
 
-**Holiday tables:** US, UK, Australian and Japanese holidays follow their usual rules in any year, though one-off closures such as a national day of mourning are not known. Hong Kong and India holidays follow the moon and are listed for 2026 and 2027. In other years only the holidays with fixed dates and the Easter holidays are marked.
+**Holiday tables:** US, UK, Australian and Japanese holidays follow their usual rules in any year, though one-off closures such as a national day of mourning are not known.
+
+Hong Kong and India have year-specific tables for **2026 and 2027 only**. Earlier and later years use fixed-date and Easter rules. Other closures and early closes can be missing, so an opening countdown may be wrong. With holidays enabled, both status modes flag each affected visible exchange at its local New Year. The warning checks the current live or replay instant, so it does not certify every historical bar or a countdown crossing into another year.
 
 **Hours in local time:** The defaults are regular cash session hours. Exchanges change their hours from time to time, and each window can be edited to match.
 

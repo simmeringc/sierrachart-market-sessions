@@ -1,5 +1,5 @@
 # Tests and the screenshot renderer for the session core.
-# Needs a C++17 compiler. The screenshot also needs Python 3 and rsvg-convert.
+# Needs a C++17 compiler and Python 3. The full screenshot also needs rsvg-convert.
 
 CXX ?= g++
 CXXFLAGS ?= -std=c++17 -O2 -Wall -Wextra -Wshadow -Werror
@@ -11,7 +11,8 @@ BARS ?= data/es-5m.csv
 SCREENSHOT := ../../docs/images/screenshot.png
 
 test: $(BUILD)/tests $(BUILD)/render
-	./$(BUILD)/tests
+	$(BUILD)/tests
+	python3 visual.py $(BUILD)
 
 # Fetch bars first, for example:
 #   python3 fetch_bars.py ES=F 2026-12-07T15:00 2026-12-09T06:55 data/es-5m.csv
