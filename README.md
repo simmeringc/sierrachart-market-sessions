@@ -55,7 +55,7 @@ Full size · [Session tray](https://raw.githubusercontent.com/simmeringc/sierrac
 
 ## Getting started
 
-Sierra Chart runs on Windows. Its Remote Build compiles the study with GCC on Sierra Chart's servers, so no local toolchain is needed. The study was built against the version 2784 headers, and older versions may lack some of the functions it calls.
+Sierra Chart runs on Windows. Its [Remote Build](https://www.sierrachart.com/index.php?page=doc/AdvancedCustomStudyInterfaceAndLanguage.php) compiles the study with GCC on Sierra Chart's servers, so no local toolchain is needed. The study was built against the version 2784 headers, and older versions may lack some of the functions it calls.
 
 1. Copy [CS-Market-Sessions.cpp](CS-Market-Sessions.cpp) into the `ACS_Source` folder of your Sierra Chart install, usually `C:\SierraChart\ACS_Source`.
 2. In Sierra Chart, open **Analysis >> Build Custom Studies DLL**, pick the file with **File >> Select Files** and run **Build >> Remote Build**.
